@@ -108,7 +108,7 @@
   import RoiControls, { type RoiRegion } from "./ui/RoiControls.svelte";
   import Profile from "./ui/Profile.svelte";
   import { axisName, type Axis } from "./ingest/profile";
-  import { shownMapVolume } from "./ingest/roi";
+  import { shownMapFrame, shownMapVolume } from "./ingest/roi";
   import { bandShift, pointFrames, readBandImage, readPointImage, startPpm } from "./ui/spectralImage";
   import { downloadBlob } from "./ui/download";
   import { spectralExportName, spectralNifti } from "./ui/spectralExport";
@@ -2028,20 +2028,37 @@
   /** The volume of the map on screen that is shown: a 4D base image shows the repetition. */
   const mapOnScreenFrame = $derived(!isSpectraSource(shownMapSource) && activeMap ? 0 : repetition);
 
-  /** That volume as values, while the ROI statistics or the profile need it. */
+  /** The spectral-point or band image on screen: its file and the volume of it shown. */
+  const spectralOnScreen = $derived.by((): { label: string; niftiFile: File; frame: number } | null => {
+    const o = spectralOverlay;
+    if (!spectralOn || !o) return null;
+    if (bandShown) return { label: o.label, niftiFile: o.niftiFile, frame: 0 };
+    const v = spectralVolume;
+    if (!v || spectralFrame === null || spectralShownPpm === null) return null;
+    const label = `${o.label} ${spectralShownPpm.toFixed(3)} ppm`;
+    return { label, niftiFile: o.niftiFile, frame: spectralFrame - v.frames[0] };
+  });
+
+  /** The image on screen as values, while the ROI statistics or the profile need it: the
+   *  spectral image while the source is the spectra, else the map on screen. */
   let mapOnScreenField = $state.raw<FieldMap | null>(null);
   const mapFieldWanted = $derived(roiRegion !== null || profileAxis !== null);
+  let mapOnScreenFieldFile: File | null = null;
   $effect(() => {
     const m = mapOnScreen;
     const frame = mapOnScreenFrame;
-    mapOnScreenField = null;
-    if (!m || !mapFieldWanted) return;
+    const s = spectralOnScreen;
+    const file = s?.niftiFile ?? m?.niftiFile ?? null;
+    // Another ppm of the same spectral image keeps the last values up until its own are read.
+    if (!s || file !== mapOnScreenFieldFile || !mapFieldWanted) mapOnScreenField = null;
+    mapOnScreenFieldFile = file;
+    if (!mapFieldWanted || !file) return;
     let cancelled = false;
-    shownMapVolume(m.niftiFile, m.label, frame)
+    (s ? shownMapFrame(s.niftiFile, s.label, s.frame) : shownMapVolume(m!.niftiFile, m!.label, frame))
       .then((field) => {
         if (!cancelled) mapOnScreenField = field;
       })
-      .catch((e: unknown) => console.warn(`[map] ${m.label} not read for the ROI or profile:`, e));
+      .catch((e: unknown) => console.warn(`[map] ${(s ?? m)!.label} not read for the ROI or profile:`, e));
     return () => {
       cancelled = true;
     };
@@ -2922,7 +2939,7 @@
             members={roiShown ? roiRegion!.members : null}
             theme={lightTheme ? "light" : "dark"}
           />
-        {:else if !mapOnScreen}
+        {:else if !mapOnScreen && !spectralOnScreen}
           <p class="info">Profile: choose a map to show along the axis.</p>
         {/if}
       {/if}

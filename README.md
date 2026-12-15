@@ -131,6 +131,8 @@ metabolite the mean ± SD over the ROI voxels. Quality thresholds (CRLB or SD, S
 the voxels that fail them from the map overlay. While a threshold is on, the ROI statistics, the
 profiles and the ROI mean spectrum use only the voxels the map on screen keeps, and each row of the
 ROI table leaves out the voxels that fail its own uncertainty or the shared SNR and linewidth limits.
+With the map source "From spectra" the profile and the ROI statistics follow the spectral-point
+or ppm-band image on screen.
 
 ## Citation
 

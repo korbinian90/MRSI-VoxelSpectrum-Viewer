@@ -11,6 +11,7 @@ import {
   NIFTI_HEADER_BYTES,
   parseNifti1Header,
   readNiftiBuffer,
+  readNiftiHeadBuffer,
   scalarValues,
   spatialDims,
   voxelCount,
@@ -262,6 +263,21 @@ export async function shownMapVolume(
     buf.catch(() => mapBuffers.delete(file));
   }
   return shownMapField(await buf, label, frame);
+}
+
+/** Volume `frame` of an uncompressed NIfTI file, such as a spectral-point image, read without
+ *  the file's other volumes (see shownMapField). */
+export async function shownMapFrame(file: File, name: string, frame: number): Promise<FieldMap> {
+  const head = await readNiftiHeadBuffer(file);
+  const h = parseNifti1Header(head);
+  const [X, Y, Z] = spatialDims(h);
+  const bytes = X * Y * Z * (h.bitpix / 8);
+  const frames = Math.max(1, Math.floor(voxelCount(h) / (X * Y * Z)));
+  const at = head.byteLength + Math.min(Math.max(0, Math.round(frame)), frames - 1) * bytes;
+  const out = new Uint8Array(head.byteLength + bytes);
+  out.set(new Uint8Array(head));
+  out.set(new Uint8Array(await file.slice(at, at + bytes).arrayBuffer()), head.byteLength);
+  return shownMapField(out.buffer, name);
 }
 
 /** The region as a uint8 0/1 NIfTI on the mask's own grid, for display. */
