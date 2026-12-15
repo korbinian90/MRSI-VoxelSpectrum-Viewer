@@ -13,6 +13,7 @@ import { loadSpecMap } from "./part1Layout";
 import { onRepetitions, repetitionFolder, splitRepetitions, studyRepetitions } from "./repetitions";
 import { loadSpectraCube, type SpectraCube } from "./spectra";
 import { readJson, spectralMetaFields, spectralMetaFrom } from "./spectralMeta";
+import { fitterOf } from "./variants";
 
 /** Every spectroscopy series of a scanner DICOM folder or a NIfTI bundle
  *  (schema Form A / Form B). A complex NIfTI cube (2H DMI) goes through
@@ -167,11 +168,16 @@ export async function loadLcmodelCubes(
     g.lcmodelCoords.map((cf) => cf.file),
     g.gridTemplates.map((cf) => cf.file),
   );
+  // LCModel's spectral maps carry the header of the run's maps, so they place
+  // the grid when no template does.
+  const specmaps = [...g.spectra]
+    .filter(([name, files]) => fitterOf(name) === "lcmodel" && files.some((cf) => cf.specmapPart))
+    .map(([, files]) => files[0].file);
   const lc = await loadLcmodelStudy(
     g.lcmodelCoords.map((cf) => cf.file),
     g.lcmodelParams?.file ?? null,
     undefined,
-    templates,
+    specmaps.length > 0 ? [...templates, specmaps] : templates,
   );
   console.info("[lcmodel] loaded", {
     files: lc.files,

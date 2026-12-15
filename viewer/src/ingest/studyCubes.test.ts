@@ -3,6 +3,7 @@ import { B0_REFERENCE } from "./b0Reference";
 import { assignRelativePath } from "./dropFiles";
 import { coordFile } from "./lcmodelFixture";
 import { makeComplexNifti } from "./niftiFixture";
+import { float32NiftiFile } from "./nifti";
 import { voxelSpectrum } from "./spectra";
 import { loadLcmodelCubes, loadSeriesCubes, spectralMetaForSeries, templatesOfRun } from "./studyCubes";
 import { classified, testStudy } from "./studyFixture";
@@ -168,6 +169,23 @@ describe("loadLcmodelCubes", () => {
     expect(lcmodel.voxels).toBe(2);
     expect(base.name).toBe(lcmodel.baseName);
     expect(base.niftiFile).toBe(lcmodel.baseImage);
+  });
+
+  it("places the grid by LCModel's spectral maps when no grid template does", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const affine = new Float64Array([-4, 0, 0, 30, 0, -4, 0, 40, 0, 0, 5, -10, 0, 0, 0, 1]);
+    const fit = new File(
+      [float32NiftiFile(new Float32Array(8 * 6 * 3), [8, 6, 3], affine, "fit")],
+      "SpecMap_LCMFit.nii",
+    );
+    const g = testStudy({
+      lcmodelCoords: [classified(coordFile("NoName_x02_y03_z01", 1), "lcmodel-coord")],
+      spectra: new Map([["Fits_lcmodel", [{ ...classified(fit, "spectra-nifti"), specmapPart: "real" as const }]]]),
+    });
+    const { lcmodel } = await loadLcmodelCubes(g);
+    info.mockRestore();
+    expect(lcmodel.geometry.placedBy).toBe("SpecMap_LCMFit.nii");
+    expect(lcmodel.geometry.dims).toEqual([8, 6, 3]);
   });
 });
 

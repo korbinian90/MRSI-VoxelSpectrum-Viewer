@@ -97,9 +97,18 @@ export async function loadStudy(
     sink.b0References(b0References);
     reps.delete(B0_REFERENCE);
     const coords = g.lcmodelCoords.length;
-    if (chooseSpectralSource(reps.keys(), coords) === "lcmodel") {
-      const lc = await loaders.lcmodelCubes(g);
-      if (cancelled()) return;
+    // LCModel's spectral maps loaded already stay when no .coord file is readable.
+    const lc =
+      chooseSpectralSource(reps.keys(), coords) !== "lcmodel"
+        ? null
+        : reps.size > 0
+          ? await loaders.lcmodelCubes(g).catch((e: unknown) => {
+              warnings = [...warnings, `.coord files not read: ${e instanceof Error ? e.message : String(e)}`];
+              return null;
+            })
+          : await loaders.lcmodelCubes(g);
+    if (cancelled()) return;
+    if (lc) {
       if (reps.size > 0) {
         lc.lcmodel.notes.push(`${[...reps.keys()].join(", ")} not shown: read from the .coord files instead`);
       }

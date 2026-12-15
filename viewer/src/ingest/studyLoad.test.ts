@@ -219,6 +219,23 @@ describe("loadStudy", () => {
     expect(lcmodel.notes).toEqual(["Fits_lcmodel not shown: read from the .coord files instead"]);
   });
 
+  it("keeps LCModel's spectral maps when no .coord file is readable", async () => {
+    const p = pendingLoaders();
+    const s = recordingSink();
+    const g = testStudy({ lcmodelCoords: [classified(new File([], "x.coord"), "lcmodel-coord")] });
+    const done = loadStudy(g, 1, s.sink, () => false, p.loaders);
+    p.series.resolve(series({ Fits_lcmodel: [testCube({ name: "Fits_lcmodel" })] }));
+    await settle();
+    p.lcmodel.reject(new Error("no readable .coord file"));
+    p.grids.resolve(null);
+    p.empty.resolve(new Set());
+    await done;
+    const got = s.got.spectra[0] as { cubes: Map<string, unknown>; warnings: string[] };
+    expect([...got.cubes.keys()]).toEqual(["Fits_lcmodel"]);
+    expect(got.warnings).toContain(".coord files not read: no readable .coord file");
+    expect(s.got.lcmodel).toEqual([null, 1]);
+  });
+
   it("counts the .coord files left unread beside spectroscopy series", async () => {
     const p = pendingLoaders();
     const s = recordingSink();
