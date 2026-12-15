@@ -90,6 +90,11 @@
       <li>{study.gridSidecars.size} grid.json sidecars</li>
     {/if}
     {#if study.metaJson}<li>meta.json present</li>{/if}
+    {#if study.unshown.length > 0}
+      <li class="muted">
+        {study.unshown.length} spectral maps not shown (per-metabolite or raw curves): {summarise(study.unshown)}
+      </li>
+    {/if}
     {#if study.ignored > 0}
       <li class="muted">{study.ignored} ignored (.ima/.IceHead/etc.)</li>
     {/if}

@@ -97,9 +97,12 @@ export async function loadStudy(
     sink.b0References(b0References);
     reps.delete(B0_REFERENCE);
     const coords = g.lcmodelCoords.length;
-    if (chooseSpectralSource(reps.size, coords) === "lcmodel") {
+    if (chooseSpectralSource(reps.keys(), coords) === "lcmodel") {
       const lc = await loaders.lcmodelCubes(g);
       if (cancelled()) return;
+      if (reps.size > 0) {
+        lc.lcmodel.notes.push(`${[...reps.keys()].join(", ")} not shown: read from the .coord files instead`);
+      }
       reps = new Map([...lc.cubes].map(([k, c]) => [k, [c]]));
       keys = [null];
       bases = [lc.base];

@@ -14,7 +14,7 @@ import {
   studyMapSources,
 } from "./mapSources";
 
-const FITTERS = { phive: "PHIVE", spreg: "SpatialRegu" } as const;
+const FITTERS = { phive: "PHIVE", spreg: "SpatialRegu", lcmodel: "LCModel" } as const;
 
 describe("mapSources", () => {
   it("takes a Part1 run's map folders as the sources, LCModel after the deep fitters", () => {

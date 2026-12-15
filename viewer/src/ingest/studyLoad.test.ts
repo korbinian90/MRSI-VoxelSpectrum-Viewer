@@ -201,6 +201,24 @@ describe("loadStudy", () => {
     expect(s.got.base).toEqual([null, null]);
   });
 
+  it("reads the .coord files in place of LCModel's spectral maps made from them, and says so", async () => {
+    const p = pendingLoaders();
+    const s = recordingSink();
+    const g = testStudy({ lcmodelCoords: [classified(new File([], "x.coord"), "lcmodel-coord")] });
+    const done = loadStudy(g, 1, s.sink, () => false, p.loaders);
+    p.series.resolve(series({ Fits_lcmodel: [testCube({ name: "Fits_lcmodel" })] }));
+    await settle();
+    expect(p.log).toEqual(["seriesCubes", "lcmodelCubes"]);
+    const lcmodel = { voxels: 1, notes: [] as string[] } as LcmodelStudyLoad;
+    const base = { name: "lc_signal", niftiFile: new File([], "lc.nii") };
+    p.lcmodel.resolve({ cubes: new Map([["Spectra", testCube()]]), base, lcmodel });
+    p.grids.resolve(null);
+    p.empty.resolve(new Set());
+    await done;
+    expect([...(s.got.spectra[0] as { cubes: Map<string, unknown> }).cubes.keys()]).toEqual(["Spectra"]);
+    expect(lcmodel.notes).toEqual(["Fits_lcmodel not shown: read from the .coord files instead"]);
+  });
+
   it("counts the .coord files left unread beside spectroscopy series", async () => {
     const p = pendingLoaders();
     const s = recordingSink();

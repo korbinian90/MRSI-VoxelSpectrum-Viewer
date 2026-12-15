@@ -39,7 +39,7 @@ import {
   VARIANT_SUFFIX_PATTERN,
   variantIn,
   variantOf,
-  type Fitter,
+  type DeepFitter,
 } from "./variants";
 
 export type FileCategory =
@@ -90,6 +90,8 @@ export interface ClassifiedFile {
   b0Corrected?: boolean | null;
   /** Part1 runs: the map folder a map comes from (Orig_PHIVE, Orig, QualityAndOutlier_Clip, ...). */
   mapFolder?: string;
+  /** An ignored file of a kind the viewer knows and leaves out, which the manifest names. */
+  unshown?: true;
 }
 
 // SOP Class UIDs we care about — DICOM Part 4 + Siemens.
@@ -193,7 +195,7 @@ function fireIntermediates(files: File[]): Set<File> {
 
 interface Part1Run {
   settings: Part1Settings;
-  fitters: Set<Fitter>;
+  fitters: Set<DeepFitter>;
   /** Paths of the run's NIfTI maps without the extension, to find a MINC map's twin. */
   niftiMaps: Set<string>;
   layout: Part1Layout;
@@ -317,6 +319,7 @@ function classifyPart1(file: File, runs: Map<File, Part1Run>): ClassifiedFile | 
   const role = part1Role(path);
   if (!role) return null;
   if (role.kind === "unused") return { file, category: "ignored" };
+  if (role.kind === "unshown") return { file, category: "ignored", unshown: true };
   if (role.kind === "template") return { file, category: "grid-template" };
   const run = runs.get(file);
   if (!run) return null;
@@ -504,6 +507,8 @@ export interface ClassifiedStudy {
   /** How a Part1 run scaled its concentration maps (waterScaling.ts). */
   waterScaling: ClassifiedFile | null;
   ignored: number;
+  /** Names of known outputs the viewer leaves out (Part2's per-metabolite and raw spectral maps). */
+  unshown: string[];
 }
 
 export function group(classified: ClassifiedFile[]): ClassifiedStudy {
@@ -521,6 +526,7 @@ export function group(classified: ClassifiedFile[]): ClassifiedStudy {
     metaJson: null,
     waterScaling: null,
     ignored: 0,
+    unshown: [],
   };
   const isOtherScan = otherScanTest(classified);
   const isFireCopy = fireCopyTest(classified);
@@ -582,7 +588,8 @@ export function group(classified: ClassifiedFile[]): ClassifiedStudy {
         study.waterScaling = cf;
         break;
       case "ignored":
-        study.ignored++;
+        if (cf.unshown) study.unshown.push(cf.file.name);
+        else study.ignored++;
         break;
     }
   }

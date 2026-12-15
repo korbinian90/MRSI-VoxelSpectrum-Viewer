@@ -11,7 +11,7 @@ import {
   toggledSeries,
 } from "./spectrumSeries";
 
-const FITTERS = { phive: "PHIVE", spreg: "SpatialRegu" } as const;
+const FITTERS = { phive: "PHIVE", spreg: "SpatialRegu", lcmodel: "LCModel" } as const;
 
 // A Part1 run with both deep fitters (a 7T layout).
 const PART1 = [

@@ -150,8 +150,12 @@ describe("part1SeriesName", () => {
 
   it("reads the layout from a run's roles", () => {
     const roles = ["r/maps/Orig_PHIVE/NAA_amp_map.nii.gz", "r/maps/SpecMap_Raw_real.nii.gz"].map((p) => part1Role(p)!);
-    expect(part1Layout(roles)).toEqual({ deepMaps: true });
-    expect(part1Layout([part1Role("r/maps/SpecMap_PHIVEFit_real.nii.gz")!])).toEqual({ deepMaps: false });
+    expect(part1Layout(roles)).toEqual({ deepMaps: true, lcmSpecMaps: false });
+    expect(part1Layout([part1Role("r/maps/SpecMap_PHIVEFit_real.nii.gz")!])).toEqual({
+      deepMaps: false,
+      lcmSpecMaps: false,
+    });
+    expect(part1Layout([part1Role("r/maps/SpecMap_LCMFit.nii.gz")!])).toMatchObject({ lcmSpecMaps: true });
   });
 
   it("finds the fitters a run holds", () => {
@@ -391,4 +395,90 @@ describe("an rc21 container run without Parameters.mat", () => {
       if (raw) expect(res.find((cf) => cf.file.name === "SpecMap_Raw_real.nii.gz")?.b0Corrected).toBe(false);
     });
   }
+});
+
+// Part2's CreateSpectralNiftiMap.m (its -S option): LCModel's input, fit and baseline as real
+// 4D NIfTI, beside optional per-metabolite curves and raw spectra, in a run that may hold a
+// deep fitter's spectral maps as well.
+describe("Part2's LCModel spectral maps", () => {
+  it("reads input, fit and baseline as a real-only series, and leaves the other spectral maps out", () => {
+    expect(part1Role("r/maps/SpecMap_LCMFit.nii.gz")).toEqual({
+      kind: "specmap",
+      run: "r",
+      series: "LCMFit",
+      part: "real",
+    });
+    expect(part1Role("r/maps/SpecMap_LCMInput.nii")).toMatchObject({ series: "LCMInput", part: "real" });
+    expect(part1Role("r/maps/SpecMap_raw_csi_real.nii.gz")).toEqual({ kind: "unshown", run: "r" });
+    expect(part1Role("r/maps/SpecMap_raw_csi_abs.nii.gz")).toEqual({ kind: "unshown", run: "r" });
+    expect(part1Role("r/maps/SpecMap_NAA.nii.gz")).toEqual({ kind: "unshown", run: "r" });
+    expect(part1Role("r/maps/SpecMap_Raw_real.nii.gz")).toMatchObject({ kind: "specmap", series: "Raw" });
+  });
+
+  it("names them LCModel's, apart from a deep fitter's window, fit and baseline", () => {
+    const lcm = (series: string, settings: Part1Settings, fitters: ReadonlySet<"spreg" | "phive">) =>
+      part1SeriesName(part1Role(`r/maps/SpecMap_${series}.nii.gz`)!, settings, fitters, { deepMaps: true });
+    const none = { ...walrus, suppression: "" };
+    const one = new Set(["spreg"] as const);
+    expect(lcm("LCMInput", none, one)).toBe("Spectra_window_lcmodel");
+    expect(lcm("LCMFit", none, one)).toBe("Fits_lcmodel");
+    expect(lcm("LCMBaseline", walrus, new Set(["spreg", "phive"] as const))).toBe("Baselines_walrus_lcmodel");
+    expect(lcm("SpatialReguFit_real", none, one)).toBe("Fits");
+    // Beside LCModel's spectral maps a single deep fitter names its series.
+    const beside = part1SeriesName(part1Role("r/maps/SpecMap_SpatialReguFit_real.nii.gz")!, none, one, {
+      deepMaps: true,
+      lcmSpecMaps: true,
+    });
+    expect(beside).toBe("Fits_spreg");
+  });
+
+  it("pairs LCModel's fit with its own input and the processed spectra, beside a deep fitter's", async () => {
+    const res = await classify(
+      [
+        "run/maps/SpecMap_Processed_real.nii.gz",
+        "run/maps/SpecMap_Processed_imag.nii.gz",
+        "run/maps/SpecMap_SpatialReguInput_real.nii.gz",
+        "run/maps/SpecMap_SpatialReguFit_real.nii.gz",
+        "run/maps/SpecMap_SpatialReguBaseline_real.nii.gz",
+        "run/maps/SpecMap_LCMInput.nii.gz",
+        "run/maps/SpecMap_LCMFit.nii.gz",
+        "run/maps/SpecMap_LCMBaseline.nii.gz",
+        "run/maps/SpecMap_NAA.nii.gz",
+        "run/maps/SpecMap_raw_csi_real.nii.gz",
+      ].map((p) => file(p)),
+    );
+    const g = group(groupFilesByStudy(res)[0].files);
+    expect([...g.spectra.keys()].sort()).toEqual([
+      "Baselines_lcmodel",
+      "Baselines_spreg",
+      "Fits_lcmodel",
+      "Fits_spreg",
+      "Spectra",
+      "Spectra_window_lcmodel",
+      "Spectra_window_spreg",
+    ]);
+    expect(g.unshown.sort()).toEqual(["SpecMap_NAA.nii.gz", "SpecMap_raw_csi_real.nii.gz"]);
+    expect(g.ignored).toBe(0);
+    const cat = spectrumCatalog(g.spectra.keys(), FITTER_LABELS);
+    const lcFit = cat.find((s) => s.key === "Fits_lcmodel")!;
+    expect([lcFit.label, lcFit.full]).toEqual(["Fit (LCModel)", "Spectra"]);
+    expect(cat.find((s) => s.key === "residual:Fits_lcmodel")?.input).toBe("Spectra_window_lcmodel");
+    expect(cat.find((s) => s.key === "Fits_spreg")?.label).toBe("Fit (SpatialRegu)");
+    expect([...defaultSelection(cat)]).toEqual(["Spectra", "Fits_spreg", "Baselines_spreg"]);
+  });
+
+  it("loads a real-only map on its descending ppm axis", async () => {
+    const dims: [number, number, number, number] = [3, 2, 2, 6];
+    const cube = await loadSpecMap(
+      new File([specNifti(dims, (x, y, z, t) => 100 * x + 10 * y + z + t / 10, 4.2, -0.005563)], "fit.nii"),
+      null,
+      "Fits_lcmodel",
+      null,
+    );
+    expect(ppmAxis(cube)[0]).toBeCloseTo(4.2, 5);
+    expect(ppmAxis(cube)[5]).toBeCloseTo(4.2 - 5 * 0.005563, 5);
+    const s = await voxelSpectrum(cube, 2, 1, 1);
+    expect(Array.from(s.real).map((v) => +v.toFixed(3))).toEqual([211, 211.1, 211.2, 211.3, 211.4, 211.5]);
+    expect(Array.from(s.imag)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
 });

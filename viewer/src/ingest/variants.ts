@@ -3,11 +3,12 @@
 // The standard acquisition runs WALRUS, so the WALRUS series are the normal
 // case and the unsuppressed ones the comparison, not the other way round.
 //
-// Series names follow `<name>[_walrus|_L2][_phive|_spreg]`. WALRUS was named
+// Series names follow `<name>[_walrus|_L2][_phive|_spreg|_lcmodel]`. WALRUS was named
 // WALINET before, and series of those builds carry `_walinet`; both suffixes
-// are the WALRUS variant. The fitter token only appears when one acquisition
-// was fitted by both fitters, and only on what a fitter produced (Fits,
-// Baselines, Spectra_window, maps); the full Spectra series is shared.
+// are the WALRUS variant. A deep fitter's token only appears when one acquisition
+// was fitted by both deep fitters, and only on what a fitter produced (Fits,
+// Baselines, Spectra_window, maps); the full Spectra series is shared. LCModel's
+// series beside a deep fitter's always carry `_lcmodel`.
 
 export type Variant = "walrus" | "L2" | "raw";
 
@@ -31,25 +32,29 @@ const SUPPRESSED = Object.keys(VARIANT_TOKENS) as Exclude<Variant, "raw">[];
 /** Regex alternation of every suppression suffix: `_walrus|_walinet|_L2`. */
 export const VARIANT_SUFFIX_PATTERN = SUPPRESSED.flatMap((v) => VARIANT_TOKENS[v].map((t) => `_${t}`)).join("|");
 
-export type Fitter = "phive" | "spreg";
+/** The fitters of the online route, which Part1 runs as well. */
+export type DeepFitter = "phive" | "spreg";
+export type Fitter = DeepFitter | "lcmodel";
+
+export const DEEP_FITTERS: readonly DeepFitter[] = ["phive", "spreg"];
 
 /** Canonical order, which is also the default preference. */
-export const FITTER_ORDER: readonly Fitter[] = ["phive", "spreg"];
+export const FITTER_ORDER: readonly Fitter[] = [...DEEP_FITTERS, "lcmodel"];
 
-/** Each fitter's internal name, as the pipeline's records spell it, and its
+/** Each deep fitter's internal name, as the pipeline's records spell it, and its
  *  outward name. */
-export const FITTERS: Record<Fitter, { internal: string; outward: string }> = {
+export const FITTERS: Record<DeepFitter, { internal: string; outward: string }> = {
   phive: { internal: "dlfit", outward: "PHIVE" },
   spreg: { internal: "gpufit", outward: "SpatialRegu" },
 };
 
 /** The outward name of each fitter token, the label the viewer shows. */
-export const FITTER_LABELS = Object.fromEntries(FITTER_ORDER.map((f) => [f, FITTERS[f].outward])) as Record<
-  Fitter,
-  string
->;
+export const FITTER_LABELS: Record<Fitter, string> = {
+  ...(Object.fromEntries(DEEP_FITTERS.map((f) => [f, FITTERS[f].outward])) as Record<DeepFitter, string>),
+  lcmodel: "LCModel",
+};
 
-/** Regex alternation of every fitter suffix: `_phive|_spreg`. */
+/** Regex alternation of every fitter suffix: `_phive|_spreg|_lcmodel`. */
 export const FITTER_SUFFIX_PATTERN = FITTER_ORDER.map((f) => `_${f}`).join("|");
 
 const FITTER_SUFFIX = new RegExp(`_(${FITTER_ORDER.join("|")})$`);

@@ -13,7 +13,7 @@ const cube = storedCube([2, 1, 1, 8], (x, _y, _z, t) => [(x + 1) * (t + 1), 0]);
 const idle = { onProgress: () => {}, cancelled: () => false };
 
 describe("startPpm", () => {
-  const cat = spectrumCatalog(["Spectra", "Fits", "Spectra_window"], { phive: "", spreg: "" });
+  const cat = spectrumCatalog(["Spectra", "Fits", "Spectra_window"], { phive: "", spreg: "", lcmodel: "" });
   const spectrum = cat.find((s) => s.kind === "spectrum")!;
   const residual = cat.find((s) => s.kind === "residual")!;
   const peakAt5 = (item = spectrum): VoxelTrace => ({

@@ -12,7 +12,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-const FITTERS = { phive: "PHIVE", spreg: "SpatialRegu" } as const;
+const FITTERS = { phive: "PHIVE", spreg: "SpatialRegu", lcmodel: "LCModel" } as const;
 /** A test cube that maps world mm back to its voxels. */
 const placedCube = (over: Partial<SpectraCube> = {}) => testCube({ rasMmToVoxel: invertAffine4(AFFINE), ...over });
 const flat = (v: number): Complex => ({ real: new Float32Array(8).fill(v), imag: new Float32Array(8) });

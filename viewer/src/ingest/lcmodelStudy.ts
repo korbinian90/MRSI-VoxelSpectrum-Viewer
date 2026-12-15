@@ -39,6 +39,7 @@ import { centredAffine, invertAffine4 } from "./affine";
 import { voxelSizesMm } from "./gridAgreement";
 import { mincToNifti } from "./minc";
 import type { SpectraCube } from "./spectra";
+import { fitterOf } from "./variants";
 
 /** The series names the spectrum panel reads for the "raw" variant. */
 const SERIES = ["Spectra", "Fits", "Baselines"] as const;
@@ -102,10 +103,16 @@ export interface LcmodelVoxelQuality {
  * and the suppression variants the panel is built around - but only when at
  * least one of them actually loaded. The caller reports the .coord files it
  * leaves out either way; dropping a whole layout without a word is what this
- * choice exists to prevent.
+ * choice exists to prevent. Series of LCModel's own fits (Part2's spectral
+ * maps) give way to the .coord files they were made from, which carry the
+ * exact ppm axis and each voxel's concentration table.
  */
-export function chooseSpectralSource(loadedSeries: number, coordFiles: number): "series" | "lcmodel" | "none" {
-  if (loadedSeries > 0) return "series";
+export function chooseSpectralSource(
+  loadedSeries: Iterable<string>,
+  coordFiles: number,
+): "series" | "lcmodel" | "none" {
+  const names = [...loadedSeries];
+  if (names.some((n) => fitterOf(n) !== "lcmodel") || (names.length > 0 && coordFiles === 0)) return "series";
   return coordFiles > 0 ? "lcmodel" : "none";
 }
 

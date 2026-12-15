@@ -380,15 +380,22 @@ function floatSlicesBytes(): Uint8Array<ArrayBuffer> {
 
 describe("chooseSpectralSource", () => {
   it("prefers the series cubes when any of them loaded", () => {
-    expect(chooseSpectralSource(3, 0)).toBe("series");
+    expect(chooseSpectralSource(["Spectra", "Fits", "Baselines"], 0)).toBe("series");
     // A folder holding BOTH layouts: Part1's CoordFiles sit under the same
     // spectra/ directory a NIfTI bundle uses, so both are classified. Reaching
     // for the LCModel branch here is what discarded the real series.
-    expect(chooseSpectralSource(3, 44)).toBe("series");
+    expect(chooseSpectralSource(["Spectra", "Fits", "Baselines"], 44)).toBe("series");
   });
 
   it("uses the LCModel fits only when no series loaded", () => {
-    expect(chooseSpectralSource(0, 44)).toBe("lcmodel");
-    expect(chooseSpectralSource(0, 0)).toBe("none");
+    expect(chooseSpectralSource([], 44)).toBe("lcmodel");
+    expect(chooseSpectralSource([], 0)).toBe("none");
+  });
+
+  it("reads LCModel's spectral maps without the .coord files, and the .coord files when both are there", () => {
+    const lcm = ["Spectra_window_lcmodel", "Fits_lcmodel", "Baselines_lcmodel"];
+    expect(chooseSpectralSource(lcm, 0)).toBe("series");
+    expect(chooseSpectralSource(lcm, 44)).toBe("lcmodel");
+    expect(chooseSpectralSource([...lcm, "Spectra_walrus"], 44)).toBe("series");
   });
 });

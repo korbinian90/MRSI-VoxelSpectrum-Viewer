@@ -102,6 +102,9 @@ several folders to load them in one step.
   `SpecMap_Processed`, the spectra the fitters fit, is the main spectrum under the fits;
   `SpecMap_Raw`, the spectra before the run's processing, shows as "Spectrum (unprocessed)" and is
   never paired with a fit.
+  Part2's `SpecMap_LCM{Input,Fit,Baseline}.nii.gz` (its `-S` option) show as LCModel's fitted
+  spectrum, fit and baseline; its per-metabolite and raw spectral maps are listed, not shown. Where
+  the run's `spectra/CoordFiles` are loaded too, the `.coord` files are read instead.
 - Runs with `rep_<n>/` result folders: maps, spectra and anatomical images in any split. A
   spectra NIfTI needs its `.grid.json` and the run's `meta.json`, or its `.mrs.nii.gz` companion.
 - DICOM: series folders in any split. A series of another acquisition (another
