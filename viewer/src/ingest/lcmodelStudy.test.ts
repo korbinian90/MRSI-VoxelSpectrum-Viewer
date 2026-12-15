@@ -318,9 +318,44 @@ describe("loadLcmodelStudy placement", () => {
     expect(load.notes).toEqual(["csi_template.nii: its affine is not invertible"]);
   });
 
-  it("does not place an index grid that Parameters.mat did not declare", async () => {
-    const load = await loadLcmodelStudy(coords(), null, "LCModel", [[template("csi_template", [8, 7, 3], csi)]]);
+  it("takes matrix, voxel size and placement from the template without Parameters.mat", async () => {
+    const load = await loadLcmodelStudy(coords(), null, "LCModel", [
+      [template("mask", [16, 16, 5], tiltedAffine([1, 1, 1], [0, 0, 0])), template("csi_template", [16, 16, 5], csi)],
+    ]);
+    expect(load.geometry.placedBy).toBe("csi_template.nii");
+    expect(load.geometry.source).toBe("csi_template.nii");
+    expect(load.geometry.dims).toEqual([16, 16, 5]);
+    load.geometry.voxelMm!.forEach((v, i) => expect(v).toBeCloseTo([13.75, 13.75, 24][i], 4));
+    expect(load.notes).toEqual(["placed by csi_template.nii; no Parameters.mat, matrix from the template"]);
+    const cube = load.cubes.get("Spectra")!;
+    expect(cube.shape).toEqual([16, 16, 5, 4]);
+    csi.forEach((v, i) => expect(cube.voxelToRasMm![i]).toBeCloseTo(v, 4));
+    const mm = applyAffine(csi, [7.3, 6.3, 1.7]);
+    const { index } = pickedCubeVoxel(null, cube, { mm, voxel: [0, 0, 0], dims: [16, 16, 5] });
+    expect(index).toEqual([7, 6, 2]);
+    expect((await voxelSpectrum(cube, ...index!)).real[0]).toBe(2);
+  });
+
+  it("takes the template that holds every fitted voxel when Parameters.mat contradicts the coords", async () => {
+    const load = await loadLcmodelStudy(coords(), parametersFile([4, 4, 2], [220, 220, 120]), "LCModel", [
+      [template("csi_template", [8, 7, 2], csi), template("mask", [8, 7, 3], csi)],
+    ]);
+    expect(load.geometry.placedBy).toBe("mask.nii");
+    expect(load.geometry.dims).toEqual([8, 7, 3]);
+    expect(load.notes).toEqual([
+      "placed by mask.nii; Parameters.mat declares a 4x4x2 grid but a .coord names voxel x8 y7 z3, matrix from the template",
+    ]);
+  });
+
+  it("keeps the index grid when no template holds every fitted voxel", async () => {
+    const load = await loadLcmodelStudy(coords(), null, "LCModel", [[template("csi_template", [8, 6, 3], csi)]]);
     expect(load.geometry.placedBy).toBeNull();
+    expect(load.geometry.voxelMm).toBeNull();
+    expect(load.geometry.dims).toEqual([8, 7, 3]);
+    expect(load.notes).toEqual([
+      "no grid template holds voxel x8 y7 z3",
+      "no Parameters.mat: grid taken from the voxel indices, voxel size unknown",
+    ]);
   });
 
   it("reads a MINC template in the MINC build only", async () => {
