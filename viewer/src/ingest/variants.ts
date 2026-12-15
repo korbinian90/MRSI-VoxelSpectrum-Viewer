@@ -224,6 +224,10 @@ export function seriesKey(
 /** The denoised DMI spectra, the main DMI output beside the scanner's raw `Spectra`. */
 export const DENOISED_SPECTRA = "Spectra_tmppca";
 
+/** Spectra as reconstructed, before the processing whose output a fitter fits (Part1's
+ *  `SpecMap_Raw`): shown beside the fitted spectra, never paired with a fit. */
+export const UNPROCESSED_SPECTRA = "Spectra_unprocessed";
+
 /** The full-range spectrum series the panel opens for a variant: the denoised
  *  DMI series when the study has one, `Spectra` of that variant otherwise. */
 export function fullSpectrumKey(

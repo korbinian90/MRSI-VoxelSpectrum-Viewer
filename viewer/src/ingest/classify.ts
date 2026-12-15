@@ -85,8 +85,9 @@ export interface ClassifiedFile {
   specmapPart?: "real" | "imag";
   /** Part1 runs: the spectrometer frequency from Parameters.mat, Hz. */
   larmorHz?: number | null;
-  /** Part1 runs: whether this series is frequency-aligned, from Parameters.mat. */
-  b0Corrected?: boolean;
+  /** Part1 runs: whether this series is frequency-aligned, from Parameters.mat; null when
+   *  the run does not record it. */
+  b0Corrected?: boolean | null;
   /** Part1 runs: the map folder a map comes from (Orig_PHIVE, Orig, QualityAndOutlier_Clip, ...). */
   mapFolder?: string;
 }

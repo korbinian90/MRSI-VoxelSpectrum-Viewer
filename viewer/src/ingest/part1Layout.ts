@@ -20,7 +20,7 @@ import { float32At, NIFTI_HEADER_BYTES, parseNifti1Header, readNiftiBuffer, type
 import { matPath, matScalar, readMatFile } from "./matfile";
 import { invertAffine4 } from "./affine";
 import type { SpectraCube } from "./spectra";
-import { FITTER_ORDER, FITTERS, type Fitter } from "./variants";
+import { FITTER_ORDER, FITTERS, UNPROCESSED_SPECTRA, type Fitter } from "./variants";
 
 /** `iu` and `mM` are the water-referenced amplitudes: institutional units, and despite
  *  the name mmol/kg tissue water (see waterScaling.ts). */
@@ -38,8 +38,8 @@ export interface Part1Settings {
   suppression: string;
   /** Spectrometer frequency, Hz. */
   larmorHz: number | null;
-  /** Whether Part1 aligned the frequency (its -A step) before fitting. */
-  b0Corrected: boolean;
+  /** Whether Part1 aligned the frequency (its -A step) before fitting; null without Parameters.mat. */
+  b0Corrected: boolean | null;
 }
 
 const FITTER_OF_FOLDER: Record<string, Fitter> = Object.fromEntries(FITTER_ORDER.map((f) => [FITTERS[f].outward, f]));
@@ -98,9 +98,11 @@ function fitterOfLabel(label: string): Fitter | null {
 /**
  * The viewer's series name for a Part1 file, `<met>[_tCr|_sd|_crlb][_walrus|_L2][_phive|_spreg|_lcmodel]`
  * for maps, `Spectra`, `Spectra_window`, `Fits`, `Baselines` for spectra, null for a file the viewer
- * does not show. `fitters` is the set of deep fitters the run holds; their token only appears when
- * there is more than one, as online. LCModel's maps (`maps/Orig/`) carry `_lcmodel` when the run
- * holds a deep fitter's maps as well; its clipped maps always carry `_lcmodel_clip`.
+ * does not show. The processed spectra are the ones the fitters fit, so they take the `Spectra`
+ * name their fits pair with; the raw ones are UNPROCESSED_SPECTRA. `fitters` is the set of deep
+ * fitters the run holds; their token only appears when there is more than one, as online.
+ * LCModel's maps (`maps/Orig/`) carry `_lcmodel` when the run holds a deep fitter's maps as well;
+ * its clipped maps always carry `_lcmodel_clip`.
  */
 export function part1SeriesName(
   role: Part1Role,
@@ -123,10 +125,8 @@ export function part1SeriesName(
     return `${role.met}${quantity}${v}${fitter}`;
   }
   if (role.kind === "specmap") {
-    if (role.series === "Raw") return "Spectra";
-    // With no lipid removal the processed spectra differ from the raw ones only by
-    // Part1's field correction, which the B0 display correction shows on the raw ones.
-    if (role.series === "Processed") return v ? `Spectra${v}` : layout.hasRaw ? null : "Spectra";
+    if (role.series === "Raw") return UNPROCESSED_SPECTRA;
+    if (role.series === "Processed") return `Spectra${v}`;
     const m = role.series.match(/^(.*?)(Input|Fit|Baseline)$/);
     if (!m) return null;
     const kind = { Input: "Spectra_window", Fit: "Fits", Baseline: "Baselines" }[m[2] as "Input" | "Fit" | "Baseline"];
@@ -147,17 +147,14 @@ export function part1Fitters(roles: Iterable<Part1Role>): Set<Fitter> {
 
 /** What else a run holds, where it changes a file's name. */
 export interface Part1Layout {
-  /** The run has the raw spectral maps (SpecMap_Raw_*). */
-  hasRaw: boolean;
   /** The run has a deep fitter's maps (maps/Orig_<Fitter>/). */
   deepMaps: boolean;
 }
 
 /** The layout facts part1SeriesName needs, from all of a run's roles. */
 export function part1Layout(roles: Iterable<Part1Role>): Part1Layout {
-  const out: Part1Layout = { hasRaw: false, deepMaps: false };
+  const out: Part1Layout = { deepMaps: false };
   for (const r of roles) {
-    if (r.kind === "specmap" && r.series === "Raw") out.hasRaw = true;
     if (r.kind === "map" && fitterOfLabel(r.folder)) out.deepMaps = true;
   }
   return out;
@@ -165,7 +162,7 @@ export function part1Layout(roles: Iterable<Part1Role>): Part1Layout {
 
 /** The settings a run records in its Parameters.mat. */
 export async function part1Settings(parameters: File | null): Promise<Part1Settings> {
-  const none: Part1Settings = { suppression: "", larmorHz: null, b0Corrected: false };
+  const none: Part1Settings = { suppression: "", larmorHz: null, b0Corrected: null };
   if (!parameters) return none;
   try {
     const vars = await readMatFile(parameters);

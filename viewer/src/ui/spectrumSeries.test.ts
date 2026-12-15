@@ -87,6 +87,21 @@ describe("spectrumCatalog", () => {
     expect(two.filter((s) => s.kind === "fit").map((s) => s.label)).toEqual(["Fit (WALRUS)", "Fit (L2)"]);
   });
 
+  it("pairs a fit with the processed spectra, never with the unprocessed ones", () => {
+    for (const v of ["", "_walrus"]) {
+      const cat = spectrumCatalog(
+        ["Spectra_unprocessed", `Spectra${v}`, `Spectra_window${v}`, `Fits${v}`, `Baselines${v}`],
+        FITTERS,
+      );
+      expect(cat.filter((s) => s.kind === "spectrum").map((s) => [s.key, s.label])).toEqual([
+        [`Spectra${v}`, v ? "Spectrum (WALRUS)" : "Spectrum (processed)"],
+        ["Spectra_unprocessed", "Spectrum (unprocessed)"],
+      ]);
+      expect(cat.filter((s) => s.kind !== "spectrum").every((s) => s.full === `Spectra${v}`)).toBe(true);
+      expect([...defaultSelection(cat)]).toEqual([`Spectra${v}`, `Fits${v}`, `Baselines${v}`]);
+    }
+  });
+
   it("puts the denoised DMI series first and keeps unknown names as they are", () => {
     expect(spectrumCatalog(["Spectra", "Spectra_tmppca"], FITTERS).map((s) => s.label)).toEqual([
       "Spectrum (denoised)",

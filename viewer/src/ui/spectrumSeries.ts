@@ -15,6 +15,7 @@ import {
   fitterOf,
   FITTER_ORDER,
   seriesBase,
+  UNPROCESSED_SPECTRA,
   variantOf,
   VARIANT_LABELS,
   VARIANT_ORDER,
@@ -136,6 +137,7 @@ export function spectrumCatalog(names: Iterable<string>, fitterLabels: Record<Fi
     let short = name;
     let group = "Spectra";
     if (name === DENOISED_SPECTRA) [label, short] = ["Spectrum (denoised)", "denoised"];
+    else if (name === UNPROCESSED_SPECTRA) [label, short] = ["Spectrum (unprocessed)", "unprocessed"];
     else if (channel !== null) {
       // Channels of more than one series name theirs.
       const of = combined.size > 1 ? ` ${channelParent(name)}` : "";
@@ -144,8 +146,9 @@ export function spectrumCatalog(names: Iterable<string>, fitterLabels: Record<Fi
       short = combined.size > 1 ? `${name} combined` : "combined";
       label = `Spectrum (${combined.size > 1 ? `${name}, ` : ""}channels combined)`;
     } else if (isPlainSpectra(name)) {
-      // The unsuppressed spectrum is the raw one: no lipid removal, no B0 correction.
-      short = variant === "raw" ? "raw" : VARIANT_LABELS[variant];
+      // The unsuppressed spectrum is the raw one (no lipid removal, no B0 correction),
+      // unless the study holds its unprocessed spectra as well.
+      short = variant !== "raw" ? VARIANT_LABELS[variant] : all.includes(UNPROCESSED_SPECTRA) ? "processed" : "raw";
       label = spectra.length > 1 ? `Spectrum (${short})` : "Spectrum";
     }
     // Channels take the categorical slots in channel order; the other spectra the spectrum slots.

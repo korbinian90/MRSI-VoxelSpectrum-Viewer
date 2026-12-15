@@ -21,6 +21,7 @@ import { atRepetition } from "./repetitions";
 import { checkSpectralGrids, loadGridGeometry, type GridGeometry, type SpectraCube } from "./spectra";
 import { loadLcmodelCubes, loadSeriesCubes } from "./studyCubes";
 import { spanAll } from "./loadTrace";
+import { seriesBase } from "./variants";
 
 /** What the load reads a study with. */
 export interface StudyLoaders {
@@ -108,7 +109,8 @@ export async function loadStudy(
     }
     const cubes = atRepetition(reps, 0);
     if (!bases.some((b) => b) && g.anatomicals.size === 0 && g.maps.size === 0) {
-      const source = b0References.find((c) => c) ?? cubes.get("Spectra");
+      const full = cubes.get("Spectra") ?? [...cubes.values()].find((c) => seriesBase(c.name) === "Spectra");
+      const source = b0References.find((c) => c) ?? full;
       const file = source ? await loaders.signalImage(source, cancelled).catch(() => null) : null;
       if (cancelled()) return;
       if (source && file) bases = [{ name: `${source.name}_signal`, niftiFile: file }];

@@ -243,6 +243,26 @@ describe("loadStudy", () => {
     expect(t.got.base[1]).toMatch(/^No displayable image found/);
   });
 
+  it("collapses the base image from the suppressed spectra of a study without plain Spectra", async () => {
+    const p = pendingLoaders();
+    const s = recordingSink();
+    const cube = testCube({ name: "Spectra_walrus" });
+    const done = loadStudy(testStudy(), 1, s.sink, () => false, p.loaders);
+    p.series.resolve(
+      series({ Spectra_unprocessed: [testCube({ name: "Spectra_unprocessed" })], Spectra_walrus: [cube] }),
+    );
+    await settle();
+    expect(p.log).toEqual(["seriesCubes", "signalImage"]);
+    const file = new File([], "signal.nii");
+    p.signal.resolve(file);
+    p.grids.resolve(null);
+    p.empty.resolve(new Set());
+    await done;
+    expect((s.got.spectra[0] as { bases: unknown[] }).bases).toEqual([
+      { name: "Spectra_walrus_signal", niftiFile: file },
+    ]);
+  });
+
   it("does not hand over a superseded study's collapsed base image", async () => {
     const p = pendingLoaders();
     const s = recordingSink();

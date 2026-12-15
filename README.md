@@ -98,6 +98,9 @@ several folders to load them in one step.
   `CombinedCSI_beforeWalrus.mat` is a run of its own: it reads only its own files and is never
   merged with another run. Parts chosen without a run folder (loose files, the `maps` folder or a
   map folder) join the run of the selection when there is exactly one.
+  `SpecMap_Processed`, the spectra the fitters fit, is the main spectrum under the fits;
+  `SpecMap_Raw`, the spectra before the run's processing, shows as "Spectrum (unprocessed)" and is
+  never paired with a fit.
 - Runs with `rep_<n>/` result folders: maps, spectra and anatomical images in any split. A
   spectra NIfTI needs its `.grid.json` and the run's `meta.json`, or its `.mrs.nii.gz` companion.
 - DICOM: series folders in any split. A series of another acquisition (another

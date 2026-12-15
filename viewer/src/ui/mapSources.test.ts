@@ -240,7 +240,7 @@ describe("labels of concentration maps", () => {
       "r/maps/Orig_SpatialRegu/NAA_iu_map.nii.gz",
       "r/maps/Orig_SpatialRegu/NAA_mM_map.nii.gz",
       "r/maps/Orig_SpatialRegu/tCho_mM_map.nii.gz",
-    ].map((p) => part1SeriesName(part1Role(p)!, settings, new Set(), { hasRaw: false, deepMaps: true })!);
+    ].map((p) => part1SeriesName(part1Role(p)!, settings, new Set(), { deepMaps: true })!);
     const labels = mapLabels([...names, "Water_amp_map", "molal_valid_map", "GM_fraction_map"]).map((e) => e.label);
     expect(labels).toEqual([
       "GM_fraction_map",
