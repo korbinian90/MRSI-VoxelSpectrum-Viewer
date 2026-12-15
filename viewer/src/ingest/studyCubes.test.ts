@@ -187,6 +187,43 @@ describe("loadLcmodelCubes", () => {
     expect(lcmodel.geometry.placedBy).toBe("SpecMap_LCMFit.nii");
     expect(lcmodel.geometry.dims).toEqual([8, 6, 3]);
   });
+
+  it("places the grid by the spectral maps of the coords' own run only", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const specmap = (run: string, x0: number) =>
+      assignRelativePath(
+        new File(
+          [
+            float32NiftiFile(
+              new Float32Array(8 * 6 * 3),
+              [8, 6, 3],
+              new Float64Array([-4, 0, 0, x0, 0, -4, 0, 40, 0, 0, 5, -10, 0, 0, 0, 1]),
+              "fit",
+            ),
+          ],
+          "SpecMap_LCMFit.nii",
+        ),
+        `cohort/${run}/run/maps/SpecMap_LCMFit.nii`,
+      );
+    const coord = assignRelativePath(
+      coordFile("NoName_x02_y03_z01", 1),
+      "cohort/a/run/spectra/CoordFiles/NoName_x02_y03_z01.coord",
+    );
+    const fits = (files: File[]) =>
+      new Map([
+        ["Fits_lcmodel", files.map((f) => ({ ...classified(f, "spectra-nifti"), specmapPart: "real" as const }))],
+      ]);
+    const g = (files: File[]) =>
+      testStudy({ lcmodelCoords: [classified(coord, "lcmodel-coord")], spectra: fits(files) });
+    const own = await loadLcmodelCubes(g([specmap("b", 99), specmap("a", 30)]));
+    expect(own.lcmodel.geometry.placedBy).toBe("SpecMap_LCMFit.nii");
+    expect(own.cubes.get("Spectra")!.voxelToRasMm![3]).toBeCloseTo(30, 4);
+    const foreign = await loadLcmodelCubes(g([specmap("b", 99)]));
+    info.mockRestore();
+    warn.mockRestore();
+    expect(foreign.lcmodel.geometry.placedBy).toBeNull();
+  });
 });
 
 describe("templatesOfRun", () => {
