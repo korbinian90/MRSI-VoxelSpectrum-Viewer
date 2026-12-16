@@ -260,6 +260,14 @@ describe("loadLcmodelStudy placement", () => {
   const params = () => parametersFile([16, 16, 5], [220, 220, 120]);
   const csi = tiltedAffine([13.75, 13.75, 24], [103, 120, -30]);
 
+  it("tries a run's other grid files after all its templates", async () => {
+    const elsewhere = tiltedAffine([13.75, 13.75, 24], [-50, 10, 0]);
+    const load = await loadLcmodelStudy(coords(), params(), "LCModel", [
+      [template("SpecMap_LCMFit", [16, 16, 5], elsewhere), template("mask_zf", [16, 16, 5], csi)],
+    ]);
+    expect(load.geometry.placedBy).toBe("mask_zf.nii");
+  });
+
   it("places the grid where its csi_template is, for the volume and the picks", async () => {
     const load = await loadLcmodelStudy(coords(), params(), "LCModel", [[template("csi_template", [16, 16, 5], csi)]]);
     expect(load.geometry.placedBy).toBe("csi_template.nii");

@@ -386,10 +386,17 @@ async function placeOnTemplate(
   notes: string[],
 ): Promise<{ affine: Float64Array; dims: [number, number, number]; file: string } | null> {
   if (groups.every((g) => g.length === 0)) return null;
-  const order = ["csi_template", "csi_template*", "mask", "mask*"];
+  // Any other file on the run's grid (LCModel's spectral maps) comes after every template.
+  const order = ["csi_template", "csi_template*", "mask", "mask*", "other"];
   const rank = (f: File) => {
     const stem = f.name.replace(/\.(nii|nii\.gz|mnc)$/, "");
-    const kind = order.includes(stem) ? stem : stem.startsWith("csi_template") ? "csi_template*" : "mask*";
+    const kind = order.includes(stem)
+      ? stem
+      : stem.startsWith("csi_template")
+        ? "csi_template*"
+        : stem.startsWith("mask")
+          ? "mask*"
+          : "other";
     return order.indexOf(kind) * 2 + (f.name.endsWith(".mnc") ? 1 : 0);
   };
   const ordered = groups.flatMap((g) => [...g].sort((a, b) => rank(a) - rank(b)));
