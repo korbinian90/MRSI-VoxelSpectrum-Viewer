@@ -20,17 +20,20 @@ export interface CoordArchive {
 }
 
 /** What a look at an archive found: how many .coord entries (null when only
- *  reading it through would tell) and one path per folder holding them. */
+ *  reading it through would tell) and one path per folder holding them.
+ *  `undecided`: a tar whose look-ahead ran out before any .coord; it is read
+ *  through with the coords. */
 export interface CoordArchivePeek {
   coords: number | null;
   paths: string[];
+  undecided?: true;
 }
 
 /** Archives a Part1 run writes beside its output that never hold .coord files. */
 const NOT_COORDS = /^UsedSourcecode/i;
 
 /** Of a tar, at most this much entry data is passed over looking for a first
- *  .coord, so an unrelated archive is not read through. */
+ *  .coord at classification, so an unrelated archive is not read through then. */
 const PEEK_BYTES = 64 * 1024 ** 2;
 
 /** An archive entry that is an LCModel .coord (macOS resource forks are not). */
@@ -59,11 +62,11 @@ export function archivedPath(archivePath: string, entry: string): string {
 
 /**
  * The .coord entries of `file`, from as little of it as tells: a zip's
- * directory, or a tar's entries up to the first .coord. Null for an archive
- * that holds none (or that a Part1 run writes for its source code). Throws
- * when the archive cannot be read.
+ * directory, or a tar's entries up to the first .coord or `budget` bytes. Null
+ * for an archive that holds none (or that a Part1 run writes for its source
+ * code). Throws when the archive cannot be read.
  */
-export async function peekCoordArchive(file: File): Promise<CoordArchivePeek | null> {
+export async function peekCoordArchive(file: File, budget = PEEK_BYTES): Promise<CoordArchivePeek | null> {
   const kind = archiveKind(file.name);
   if (!kind || NOT_COORDS.test(file.name)) return null;
   const path = file.webkitRelativePath || file.name;
@@ -76,8 +79,8 @@ export async function peekCoordArchive(file: File): Promise<CoordArchivePeek | n
       const at = archivedPath(path, e.path);
       dirs.set(at.slice(0, at.lastIndexOf("/") + 1), at);
       if (kind === "tar") break;
-    } else if (kind === "tar" && (passed += e.size) > PEEK_BYTES) {
-      break;
+    } else if (kind === "tar" && (passed += e.size) > budget) {
+      return { coords: null, paths: [], undecided: true };
     }
   }
   if (coords === 0) return null;

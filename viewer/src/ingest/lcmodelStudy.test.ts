@@ -275,6 +275,13 @@ describe("loadLcmodelStudy from archives", () => {
     expect(load.notes).toContainEqual(expect.stringMatching(/^CoordFiles\.tar\.gz: .*; \d+ \.coord read from it/));
   });
 
+  it("says when an archive held no .coord entry after all", async () => {
+    const tar = archiveFile(tarGzBytes([{ path: "maps/mask.nii", data: "m" }]), "run.tar.gz");
+    const load = await loadLcmodelStudy([coordFile("NoName_x01_y01_z01", 1)], null, "LCModel", [], [coordArchive(tar)]);
+    expect(load.archives).toEqual([{ name: "run.tar.gz", coords: 0, duplicates: 0 }]);
+    expect(load.notes).toContain("run.tar.gz: no .coord entries");
+  });
+
   it("names the broken archive when it leaves no voxel", async () => {
     const zip = archiveFile(new Uint8Array(64), "CoordFiles.zip");
     await expect(loadLcmodelStudy([], null, "LCModel", [], [coordArchive(zip)])).rejects.toThrow(

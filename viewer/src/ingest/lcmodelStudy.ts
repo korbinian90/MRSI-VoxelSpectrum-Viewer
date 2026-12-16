@@ -208,6 +208,7 @@ export async function loadLcmodelStudy(
     const entry = { name: archive.name, coords: 0, duplicates: 0 };
     archived.push(entry);
     const own: string[] = [];
+    let failed = false;
     try {
       for await (const f of archive.entries()) {
         if (names.has(f.name)) {
@@ -222,8 +223,10 @@ export async function loadLcmodelStudy(
         place(f, text);
       }
     } catch (e: unknown) {
+      failed = true;
       broken.push(`${archive.name}: ${reason(e)}; ${entry.coords} .coord read from it before that`);
     }
+    if (!failed && entry.coords + entry.duplicates === 0) notes.push(`${archive.name}: no .coord entries`);
     for (const n of own) names.add(n);
   }
   notes.push(...broken);

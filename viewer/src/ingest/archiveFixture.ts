@@ -51,14 +51,15 @@ export function tarBytes(entries: FixtureEntry[], gnu = false): Uint8Array<Array
   return out;
 }
 
-function tarHeader(path: string, size: number, type: string): Uint8Array {
+/** One ustar header block; `size` as a number, or as the raw text of its field. */
+export function tarHeader(path: string, size: number | string, type: string): Uint8Array {
   const h = new Uint8Array(512);
   const text = (s: string, at: number) => h.set(new TextEncoder().encode(s), at);
   text(path, 0);
   text("0000644\0", 100);
   text("0000000\0", 108);
   text("0000000\0", 116);
-  text(size.toString(8).padStart(11, "0") + "\0", 124);
+  text(typeof size === "string" ? size : size.toString(8).padStart(11, "0") + "\0", 124);
   text("00000000000\0", 136);
   text(type, 156);
   text("ustar\0" + "00", 257);
@@ -103,13 +104,17 @@ export function asZip64(zip: Uint8Array): Uint8Array {
 }
 
 /** `zip` with every central-directory entry's flags or method patched. */
-export function patchZipDirectory(zip: Uint8Array, patch: { flags?: number; method?: number }): Uint8Array {
+export function patchZipDirectory(
+  zip: Uint8Array,
+  patch: { flags?: number; method?: number; size?: number },
+): Uint8Array {
   const out = zip.slice();
   const v = new DataView(out.buffer);
   for (let i = 0; i + 4 <= out.length; i++) {
     if (v.getUint32(i, true) !== 0x02014b50) continue;
     if (patch.flags !== undefined) v.setUint16(i + 8, patch.flags, true);
     if (patch.method !== undefined) v.setUint16(i + 10, patch.method, true);
+    if (patch.size !== undefined) v.setUint32(i + 24, patch.size, true);
   }
   return out;
 }

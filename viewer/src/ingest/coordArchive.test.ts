@@ -49,6 +49,13 @@ describe("peekCoordArchive", () => {
     expect(peek).toEqual({ coords: null, paths: ["cohort/run/spectra/CoordFiles/a.coord"] });
   });
 
+  it("leaves a tar undecided when its first .coord lies past the look-ahead", async () => {
+    const tar = tarBytes([{ path: "maps/big.nii", data: new Uint8Array(4096) }, coord("spectra/CoordFiles/a.coord")]);
+    const file = archiveFile(tar, "cohort/run.tar");
+    expect(await peekCoordArchive(file, 1024)).toEqual({ coords: null, paths: [], undecided: true });
+    expect(await peekCoordArchive(file)).toEqual({ coords: null, paths: ["cohort/run/spectra/CoordFiles/a.coord"] });
+  });
+
   it("finds nothing in an archive without .coord entries, or in Part1's source archive", async () => {
     expect(await peekCoordArchive(archiveFile(zipBytes([{ path: "a.txt", data: "x" }]), "a.zip"))).toBeNull();
     expect(await peekCoordArchive(archiveFile(tarBytes([{ path: "a.txt", data: "x" }]), "a.tar"))).toBeNull();

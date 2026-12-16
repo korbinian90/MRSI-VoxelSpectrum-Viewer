@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { gzipSync } from "fflate";
 import { archiveEntries, archiveKind, type ArchiveKind } from "./archive";
-import { asZip64, patchZipDirectory, tarBytes, zipBytes, type FixtureEntry } from "./archiveFixture";
+import { asZip64, patchZipDirectory, tarBytes, tarHeader, zipBytes, type FixtureEntry } from "./archiveFixture";
 
 const ENTRIES: FixtureEntry[] = [
   { path: "a/one.txt", data: "first" },
@@ -86,5 +86,43 @@ describe("archiveEntries", () => {
     await expect(readAll(patchZipDirectory(zipBytes(ENTRIES), { method: 14 }), "zip")).rejects.toThrow(
       /compression method 14/,
     );
+  });
+
+  it("throws on a zip entry changed at the same length", async () => {
+    const zip = zipBytes([{ path: "a.coord", data: "abcdefghij" }], true);
+    const at = new TextDecoder("latin1").decode(zip).indexOf("abcdefghij");
+    zip[at + 3] = "X".charCodeAt(0);
+    await expect(readAll(zip, "zip")).rejects.toThrow(/CRC/);
+  });
+
+  it("throws on a gzipped tar without its gzip trailer", async () => {
+    const tgz = gzipSync(tarBytes(ENTRIES));
+    await expect(readAll(tgz.subarray(0, tgz.length - 8), "tar")).rejects.toThrow();
+  });
+
+  it("stops inflating a zip entry at the size its directory declares", async () => {
+    const zip = patchZipDirectory(zipBytes([{ path: "big.bin", data: new Uint8Array(4 << 20) }]), { size: 1 });
+    await expect(readAll(zip, "zip")).rejects.toThrow(/more than the 1 bytes/);
+  });
+
+  it("refuses tar sizes that are invalid or too large to hold", async () => {
+    const tar = (h: Uint8Array) => {
+      const out = new Uint8Array(512 * 4);
+      out.set(h);
+      return out;
+    };
+    await expect(readAll(tar(tarHeader("././@LongLink", 0o77777777777, "L")), "tar")).rejects.toThrow(/too large/);
+    await expect(readAll(tar(tarHeader("big.bin", 0o77777777777, "0")), "tar")).rejects.toThrow(/too large/);
+    await expect(readAll(tar(tarHeader("a.txt", "zz\0", "0")), "tar")).rejects.toThrow(/invalid size/);
+  });
+
+  it("finds the directory behind a comment that holds an end-record signature", async () => {
+    const zip = zipBytes(ENTRIES);
+    const comment = new Uint8Array([0x50, 0x4b, 0x05, 0x06, ...new Array(30).fill(0x41)]);
+    const out = new Uint8Array(zip.length + comment.length);
+    out.set(zip);
+    out.set(comment, zip.length);
+    new DataView(out.buffer).setUint16(zip.length - 2, comment.length, true);
+    expect(await readAll(out, "zip")).toEqual(expected());
   });
 });

@@ -10,6 +10,10 @@ import { isGzip } from "./nifti";
 
 export type ArchiveKind = "zip" | "tar";
 
+/** Largest entry whose bytes are handed out, and largest tar name or PAX header. */
+const MAX_ENTRY = 256 * 1024 ** 2;
+const MAX_META = 1024 ** 2;
+
 /** The archive format a file name says, or null. */
 export function archiveKind(name: string): ArchiveKind | null {
   const n = name.toLowerCase();
@@ -41,6 +45,7 @@ interface ZipEntry {
   method: number;
   compressed: number;
   size: number;
+  crc: number;
   /** Offset of the entry's local header. */
   offset: number;
 }
@@ -59,16 +64,19 @@ const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
 
 /** The central directory: the end record is in the last 64 kB (its comment
- *  included), and points at the directory, or at a zip64 record that does. */
+ *  included), and points at the directory, or at a zip64 record that does. A
+ *  signature inside the comment is told apart by where its comment would end. */
 async function zipDirectory(file: Blob): Promise<ZipEntry[]> {
   const tailStart = Math.max(0, file.size - (22 + 0xffff));
   const tail = await bytesOf(file.slice(tailStart));
   let at = -1;
   for (let i = tail.length - 22; i >= 0; i--) {
-    if (u32(tail, i) === EOCD) {
-      at = i;
-      break;
-    }
+    if (u32(tail, i) !== EOCD || i + 22 + u16(tail, i + 20) !== tail.length) continue;
+    const size = u32(tail, i + 12);
+    const offset = u32(tail, i + 16);
+    if (size !== 0xffffffff && offset !== 0xffffffff && offset + size > tailStart + i) continue;
+    at = i;
+    break;
   }
   if (at < 0) throw new Error("no zip directory (not a zip file, or truncated)");
   if (u16(tail, at + 4) !== 0 || u16(tail, at + 6) !== 0) throw new Error("split zip archives are not supported");
@@ -100,6 +108,7 @@ async function zipDirectory(file: Blob): Promise<ZipEntry[]> {
       method: u16(dir, p + 10),
       compressed: u32(dir, p + 20),
       size: u32(dir, p + 24),
+      crc: u32(dir, p + 16),
       offset: u32(dir, p + 42),
     };
     zip64Fields(e, dir.subarray(p + 46 + nameLen, p + 46 + nameLen + extraLen));
@@ -130,6 +139,7 @@ function zip64Fields(e: ZipEntry, extra: Uint8Array): void {
 async function zipEntryBytes(file: Blob, e: ZipEntry): Promise<Uint8Array> {
   if (e.flags & 1) throw new Error(`${e.path} is encrypted`);
   if (e.method !== 0 && e.method !== 8) throw new Error(`${e.path}: compression method ${e.method} is not supported`);
+  if (e.size > MAX_ENTRY) throw new Error(`${e.path} is too large to read (${e.size} bytes)`);
   const head = await bytesOf(file.slice(e.offset, e.offset + 30));
   if (head.length < 30 || u32(head, 0) !== LOCAL) throw new Error(`${e.path}: local header missing`);
   const start = e.offset + 30 + u16(head, 26) + u16(head, 28);
@@ -138,9 +148,55 @@ async function zipEntryBytes(file: Blob, e: ZipEntry): Promise<Uint8Array> {
   const out =
     e.method === 0
       ? await bytesOf(raw)
-      : await bytesOf(raw.stream().pipeThrough(new DecompressionStream("deflate-raw")));
+      : await bytesAtMost(raw.stream().pipeThrough(new DecompressionStream("deflate-raw")), e.size, () =>
+          Error(`${e.path} inflates to more than the ${e.size} bytes its directory declares`),
+        );
   if (out.length !== e.size) throw new Error(`${e.path}: ${out.length} bytes where the directory says ${e.size}`);
+  if (crc32(out) !== e.crc) throw new Error(`${e.path}: CRC-32 does not match, the entry is corrupt`);
   return out;
+}
+
+/** The stream's bytes, cancelled with `tooMany()` once they pass `limit`. */
+async function bytesAtMost(
+  stream: ReadableStream<Uint8Array>,
+  limit: number,
+  tooMany: () => Error,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw tooMany();
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
+
+let crcTable: Uint32Array | null = null;
+function crc32(b: Uint8Array): number {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let c = 0xffffffff;
+  for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
 }
 
 // ----- tar -------------------------------------------------------------------
@@ -157,14 +213,19 @@ async function* tarEntries(file: Blob): AsyncGenerator<ArchiveEntry> {
     let paxSize: number | null = null;
     for (;;) {
       // A stream that ends on a block boundary without the closing zero blocks
-      // is taken as complete; one that ends inside a block is not.
+      // is taken as complete; one that ends inside a block is not. The rest is
+      // read through, so a gzip stream checks its trailer.
       const header = await q.take(512, true);
-      if (!header || header.every((b) => b === 0)) return;
+      if (!header || header.every((b) => b === 0)) {
+        await q.drain();
+        return;
+      }
       if (tarChecksum(header) !== octal(header, 148, 8)) throw new Error("not a tar archive (bad header checksum)");
       const type = header[156] === 0 ? "0" : String.fromCharCode(header[156]);
       const size = paxSize ?? tarSize(header);
       const pad = (512 - (size % 512)) % 512;
       if (type === "L" || type === "x") {
+        if (size > MAX_META) throw new Error(`tar header metadata too large (${size} bytes)`);
         const meta = await q.take(size);
         await q.skip(pad);
         if (type === "L") longPath = cString(meta, 0, meta.length);
@@ -183,6 +244,7 @@ async function* tarEntries(file: Blob): AsyncGenerator<ArchiveEntry> {
           size,
           bytes: () => {
             if (!at.live) return Promise.reject(new Error(`${path}: read after the archive moved on`));
+            if (size > MAX_ENTRY) return Promise.reject(new Error(`${path} is too large to read (${size} bytes)`));
             return (at.taken ??= q.take(size));
           },
         };
@@ -207,9 +269,17 @@ function tarChecksum(h: Uint8Array): number {
 
 /** The size field: octal, or base-256 when its high bit is set (GNU, over 8 GB). */
 function tarSize(h: Uint8Array): number {
-  if (!(h[124] & 0x80)) return octal(h, 124, 12);
   let v = 0;
-  for (let i = 125; i < 136; i++) v = v * 256 + h[i];
+  if (h[124] & 0x80) for (let i = 125; i < 136; i++) v = v * 256 + h[i];
+  else {
+    const s = cString(h, 124, 12).trim();
+    v = /^[0-7]*$/.test(s) ? octal(h, 124, 12) : NaN;
+  }
+  return validSize(v);
+}
+
+function validSize(v: number): number {
+  if (!Number.isSafeInteger(v) || v < 0) throw new Error("tar header has an invalid size");
   return v;
 }
 
@@ -231,7 +301,7 @@ function paxRecords(meta: Uint8Array): { path: string | null; size: number | nul
   for (const line of text.split("\n")) {
     const m = /^\d+ ([^=]+)=(.*)$/.exec(line);
     if (m?.[1] === "path") out.path = m[2];
-    if (m?.[1] === "size") out.size = Number(m[2]);
+    if (m?.[1] === "size") out.size = validSize(/^\d+$/.test(m[2]) ? Number(m[2]) : NaN);
   }
   return out;
 }
@@ -279,6 +349,16 @@ class StreamBytes {
       this.drop(k);
     }
     return out;
+  }
+
+  /** Reads the stream to its end, discarding it; a stream error surfaces here. */
+  async drain(): Promise<void> {
+    this.chunks = [];
+    this.held = 0;
+    while (await this.more()) {
+      this.chunks = [];
+      this.held = 0;
+    }
   }
 
   async skip(n: number): Promise<void> {

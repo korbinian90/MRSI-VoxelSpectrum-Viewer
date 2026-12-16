@@ -20,6 +20,7 @@ import {
   part1Layout,
   part1Role,
   part1Run,
+  coordRunParts,
   part1SeriesName,
   part1Settings,
   type Part1Layout,
@@ -984,8 +985,8 @@ function getStudyDir(cf: ClassifiedFile): string {
   // LCModel writes its coords two levels down, in <study>/spectra/CoordFiles/,
   // where the generic rule below returns "spectra" and splits them off the rest
   // of the study.
-  const coordIdx = parts.indexOf("CoordFiles");
-  if (coordIdx >= 2) return parts[coordIdx - 2];
+  const coordRun = coordRunParts(path);
+  if (coordRun.length > 0) return coordRun[coordRun.length - 1];
   // Parameters.mat sits in that same <study> folder, one level up from itself.
   if (parts[parts.length - 1] === "Parameters.mat" && parts.length >= 2) {
     return parts[parts.length - 2];

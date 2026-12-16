@@ -230,6 +230,16 @@ describe("classify (Part1 / LCModel layout)", () => {
     expect(groupFilesByStudy(res).map((p) => p.name)).toEqual(["run"]);
   });
 
+  it("keeps coords that an archive puts below spectra/ in the run's study", async () => {
+    const zip = zipBytes([{ path: "CoordFiles/NoName_x01_y01_z01.coord", data: "c" }]);
+    const res = await classify([
+      archiveFile(zip, "run/spectra/coords.zip"),
+      makeFile("Parameters.mat", "run/Parameters.mat"),
+      makeFile("csi_template.nii", "run/maps/csi_template.nii"),
+    ]);
+    expect(groupFilesByStudy(res).map((p) => p.name)).toEqual(["run"]);
+  });
+
   it("puts a zipped run folder in the study of the run it holds", async () => {
     const zip = zipBytes([{ path: "run/spectra/CoordFiles/NoName_x01_y01_z01.coord", data: "c" }]);
     const res = await classify([

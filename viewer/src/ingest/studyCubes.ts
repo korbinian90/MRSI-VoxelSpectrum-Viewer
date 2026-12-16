@@ -10,7 +10,7 @@ import { coordArchive } from "./coordArchive";
 import { loadDmi, type DmiSidecar } from "./dmi";
 import { loadLcmodelStudy, type LcmodelStudyLoad } from "./lcmodelStudy";
 import { loadNiftiMrs, parentGrid, readNiftiMrsHeader } from "./niftiMrs";
-import { loadSpecMap } from "./part1Layout";
+import { coordRunParts, loadSpecMap } from "./part1Layout";
 import { onRepetitions, repetitionFolder, splitRepetitions, studyRepetitions } from "./repetitions";
 import { loadSpectraCube, type SpectraCube } from "./spectra";
 import { readJson, spectralMetaFields, spectralMetaFrom } from "./spectralMeta";
@@ -174,7 +174,8 @@ export async function loadLcmodelCubes(
   const templates = templatesOfRun(
     [
       ...g.lcmodelCoords.map((cf) => cf.file.webkitRelativePath || ""),
-      ...g.lcmodelArchives.flatMap((cf) => cf.coordArchive?.paths ?? []),
+      // An archive not yet looked through stands for no run in particular.
+      ...g.lcmodelArchives.flatMap((cf) => (cf.coordArchive?.paths.length ? cf.coordArchive.paths : [""])),
     ],
     [...gridTemplates, ...specmaps],
   );
@@ -206,20 +207,14 @@ export async function loadLcmodelCubes(
  *  one run path ending the other counts as the same run too. Two groups, tried in
  *  turn: the run's own folder, then the rest. */
 export function templatesOfRun(coords: string[], templates: File[]): File[][] {
-  const upTo = (parts: string[], at: number) => (at > 0 ? parts.slice(0, at) : []);
-  const coordRun = (path: string) => {
-    const parts = path.split("/");
-    const at = parts.lastIndexOf("CoordFiles");
-    const spectra = at > 0 ? parts.lastIndexOf("spectra", at - 1) : -1;
-    return upTo(parts, spectra >= 0 ? spectra : at - 1);
-  };
   const mapsRun = (f: File) => {
     const parts = (f.webkitRelativePath || "").split("/");
-    return upTo(parts, parts.lastIndexOf("maps"));
+    const at = parts.lastIndexOf("maps");
+    return at > 0 ? parts.slice(0, at) : [];
   };
   const ends = (a: string[], b: string[]) => b.every((p, i) => a[a.length - b.length + i] === p);
   const same = (a: string[], b: string[]) => a.length > 0 && a.length === b.length && ends(a, b);
-  const runs = [...new Map(coords.map((p) => coordRun(p)).map((r) => [r.join("/"), r])).values()];
+  const runs = [...new Map(coords.map((p) => coordRunParts(p)).map((r) => [r.join("/"), r])).values()];
   const own = templates.filter((f) => runs.some((r) => same(r, mapsRun(f))));
   const related = templates.filter((f) => {
     const run = mapsRun(f);
