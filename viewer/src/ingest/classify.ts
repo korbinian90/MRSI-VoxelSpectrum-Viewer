@@ -98,7 +98,7 @@ export interface ClassifiedFile {
   unshown?: true;
   /** An archive of .coord files: how many, and where they would sit unpacked. */
   coordArchive?: CoordArchivePeek;
-  /** An archive that could not be read, and why. */
+  /** An archive that was not read, and why. */
   unreadable?: string;
 }
 
@@ -531,7 +531,7 @@ export interface ClassifiedStudy {
   ignored: number;
   /** Names of known outputs the viewer leaves out (Part2's per-metabolite and raw spectral maps). */
   unshown: string[];
-  /** Archives that could not be read, as "name: why". */
+  /** Archives that were not read, as "name: why". */
   unreadable: string[];
 }
 

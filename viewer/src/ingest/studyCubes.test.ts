@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { archiveFile, tarGzBytes, zipBytes } from "./archiveFixture";
+import { archiveFile, tarBytes, tarGzBytes, zipBytes } from "./archiveFixture";
 import { B0_REFERENCE } from "./b0Reference";
-import { classify, group } from "./classify";
+import { classify, group, groupFilesByStudy } from "./classify";
 import { assignRelativePath } from "./dropFiles";
 import { coordFile } from "./lcmodelFixture";
 import { makeComplexNifti } from "./niftiFixture";
@@ -263,6 +263,62 @@ describe("loadLcmodelCubes from archives", () => {
       expect(cubes.get("Spectra")!.voxelToRasMm![3]).toBeCloseTo(30, 4);
     }
     info.mockRestore();
+  });
+});
+
+describe("loadLcmodelCubes beside a tar past the look-ahead", () => {
+  // A tar with more than the 64 MB look-ahead before any .coord: read as a stranger, not as coords.
+  const bigTar = (path: string) =>
+    archiveFile(tarBytes([{ path: "maps/SpecMap_Raw_real.nii", data: new Uint8Array(65 * 1024 ** 2) }]), path);
+  const template = (run: string) =>
+    assignRelativePath(
+      new File(
+        [
+          float32NiftiFile(
+            new Float32Array(8 * 6 * 3),
+            [8, 6, 3],
+            new Float64Array([-4, 0, 0, 99, 0, -4, 0, 40, 0, 0, 5, -10, 0, 0, 0, 1]),
+            "csi_template",
+          ),
+        ],
+        "csi_template.nii",
+      ),
+      `${run}/maps/csi_template.nii`,
+    );
+  const coord = (run: string) =>
+    assignRelativePath(coordFile("NoName_x02_y03_z01", 1), `${run}/spectra/CoordFiles/NoName_x02_y03_z01.coord`);
+
+  it("places loose coords as without the tar, not by a foreign run's template", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const files = [coord("cohort/a/run"), template("cohort/b/run")];
+    const without = await loadLcmodelCubes(group(await classify(files)));
+    const g = group(await classify([...files, bigTar("cohort/a/run/backup.tar")]));
+    const withTar = await loadLcmodelCubes(g);
+    info.mockRestore();
+    warn.mockRestore();
+    expect(g.lcmodelArchives).toEqual([]);
+    expect(without.lcmodel.geometry.placedBy).toBeNull();
+    expect(withTar.lcmodel.geometry).toEqual(without.lcmodel.geometry);
+    expect(withTar.cubes.get("Spectra")!.voxelToRasMm).toEqual(without.cubes.get("Spectra")!.voxelToRasMm);
+  });
+
+  it("notes a whole-run tar it does not read and leaves the run's loose files as they were", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const files = [coord("cohort/run"), template("cohort/run")];
+    const tar = bigTar("cohort/run.tar");
+    const classified = await classify([...files, tar]);
+    expect(classified.find((cf) => cf.file === tar)).toMatchObject({
+      category: "ignored",
+      unreadable: "no .coord in its first 64 MB, not read; unpack it to load its coords",
+    });
+    const pkgs = groupFilesByStudy(classified);
+    expect(pkgs.map((p) => p.name)).toEqual(groupFilesByStudy(await classify(files)).map((p) => p.name));
+    const run = pkgs.find((p) => p.files.some((cf) => cf.file === files[0]))!;
+    const loaded = await loadLcmodelCubes(group(run.files));
+    info.mockRestore();
+    expect(loaded.lcmodel.archives).toEqual([]);
+    expect(loaded.lcmodel.geometry.placedBy).toBe("csi_template.nii");
   });
 });
 

@@ -91,7 +91,7 @@
       </li>
     {/if}
     {#if study.unreadable.length > 0}
-      <li class="alert">archives not readable: {summarise(study.unreadable)}</li>
+      <li class="alert">archives not read: {summarise(study.unreadable)}</li>
     {/if}
     {#if study.lcmodelTables.length > 0}
       <li class="muted">

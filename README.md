@@ -63,7 +63,9 @@ npm run typecheck    # TypeScript only
   The `.coord` files may also come packed, `spectra/CoordFiles` or a whole run folder as `.zip`
   (zip64 included), `.tar`, `.tar.gz` or `.tgz`: they are read one entry at a time, never unpacked
   whole, and a voxel present both loose and packed is read from the loose file. Archives without
-  `.coord` files, such as the source archive Part1 writes into each run, are left aside.
+  `.coord` files, such as the source archive Part1 writes into each run, are left aside. A tar
+  whose first `.coord` comes after 64 MB of other entries is not read either: the manifest says
+  so, and unpacking it loads its coords.
 - **Deuterium metabolic imaging (2H MRSI)** as a complex NIfTI cube with a JSON sidecar holding
   the spectral metadata, as written by [MRSI.jl](https://github.com/korbinian90/MRSI.jl).
 - **Phosphorus MRSI (31P)** as Siemens enhanced spectroscopy DICOM or NIfTI-MRS: the ppm axis puts

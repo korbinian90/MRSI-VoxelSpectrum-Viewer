@@ -174,8 +174,7 @@ export async function loadLcmodelCubes(
   const templates = templatesOfRun(
     [
       ...g.lcmodelCoords.map((cf) => cf.file.webkitRelativePath || ""),
-      // An archive not yet looked through stands for no run in particular.
-      ...g.lcmodelArchives.flatMap((cf) => (cf.coordArchive?.paths.length ? cf.coordArchive.paths : [""])),
+      ...g.lcmodelArchives.flatMap((cf) => cf.coordArchive?.paths ?? []),
     ],
     [...gridTemplates, ...specmaps],
   );
