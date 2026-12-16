@@ -97,11 +97,12 @@ export async function loadStudy(
     sink.b0References(b0References);
     reps.delete(B0_REFERENCE);
     const coords = g.lcmodelCoords.length;
-    // LCModel's spectral maps loaded already stay when no .coord file is readable.
+    // LCModel's spectral maps loaded already stay when no .coord file is readable,
+    // and so does the rest of a study whose only .coord files are in archives.
     const lc =
-      chooseSpectralSource(reps.keys(), coords) !== "lcmodel"
+      chooseSpectralSource(reps.keys(), coords + g.lcmodelArchives.length) !== "lcmodel"
         ? null
-        : reps.size > 0
+        : reps.size > 0 || coords === 0
           ? await loaders.lcmodelCubes(g).catch((e: unknown) => {
               warnings = [...warnings, `.coord files not read: ${e instanceof Error ? e.message : String(e)}`];
               return null;

@@ -13,12 +13,14 @@ export function testStudy(over: Partial<ClassifiedStudy> = {}): ClassifiedStudy 
     niftiMrs: new Map(),
     lcmodelCoords: [],
     lcmodelTables: [],
+    lcmodelArchives: [],
     lcmodelParams: null,
     gridTemplates: [],
     metaJson: null,
     waterScaling: null,
     ignored: 0,
     unshown: [],
+    unreadable: [],
     ...over,
   };
 }

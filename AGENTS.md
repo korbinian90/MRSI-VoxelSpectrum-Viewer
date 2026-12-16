@@ -82,7 +82,8 @@ Every async step checks that its study or pick is still current (`cancelled` fla
   `dcm2niix_custom.ts`; MINC through `minc.ts` in the MINC build only); `anatomical.ts` and `map.ts` build on it.
 - `halfVoxel.ts` moves image DICOMs of older reconstruction builds half a voxel onto the spectra grid.
 - `niftiMrs.ts` NIfTI-MRS (NIfTI-1 or -2) spectra, sub-band files placed on their parent grid.
-- `dmi.ts` 2H DMI complex NIfTI; `lcmodelStudy.ts`, `lcmodel.ts`, `part1Layout.ts`, `matfile.ts` LCModel layouts.
+- `dmi.ts` 2H DMI complex NIfTI; `lcmodelStudy.ts`, `lcmodel.ts`, `part1Layout.ts`, `matfile.ts` LCModel layouts;
+  `coordArchive.ts` on `archive.ts` reads `.coord` files out of zip and tar archives.
 - `variants.ts` series naming: suppression variants, fitters (`FITTERS`), the series-name pattern.
 - The other modules say what they do in their header comment.
 

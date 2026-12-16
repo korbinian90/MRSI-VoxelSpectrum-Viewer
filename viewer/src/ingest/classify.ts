@@ -8,7 +8,9 @@
 // be read: scanner exports carry no series name in the file name, and an offline
 // reconstruction turns the slash of a ratio map ("NAA/tCr") into a directory.
 
+import { archiveKind } from "./archive";
 import { isB0ReferenceName } from "./b0Reference";
+import { peekCoordArchive, type CoordArchivePeek } from "./coordArchive";
 import { repetitionFolder } from "./repetitions";
 import { COMPLEX_DATATYPES, parseNifti1Header, readNiftiHeadBuffer } from "./nifti";
 import { firstFrameSdiXml, parseDicomHead } from "./dicomHead";
@@ -56,6 +58,7 @@ export type FileCategory =
   | "lcmodel-coord" // LCModel <voxel>.coord: ppm axis, data, fit, baseline
   | "lcmodel-table" // LCModel <voxel>.table: the .coord's tables, no curves
   | "lcmodel-params" // Parameters.mat: the Part1 study's matrix and FOV
+  | "lcmodel-archive" // a .zip / .tar / .tar.gz / .tgz holding LCModel .coord files
   | "grid-template" // a Part1 run's maps/csi_template* or mask*: the CSI grid's position
   | "ignored"; // .ima / .IceHead / .evp / .IRIS / .dat / non-DICOM rubbish
 
@@ -92,6 +95,10 @@ export interface ClassifiedFile {
   mapFolder?: string;
   /** An ignored file of a kind the viewer knows and leaves out, which the manifest names. */
   unshown?: true;
+  /** An archive of .coord files: how many, and where they would sit unpacked. */
+  coordArchive?: CoordArchivePeek;
+  /** An archive that could not be read, and why. */
+  unreadable?: string;
 }
 
 // SOP Class UIDs we care about — DICOM Part 4 + Siemens.
@@ -275,6 +282,7 @@ async function classifyByContent(file: File): Promise<ClassifiedFile> {
   if (file.name === "Parameters.mat") {
     return { file, category: "lcmodel-params" };
   }
+  if (archiveKind(file.name)) return classifyArchive(file);
   if (IGNORED_EXTENSIONS.has(ext)) {
     return { file, category: "ignored" };
   }
@@ -311,6 +319,17 @@ async function classifyByContent(file: File): Promise<ClassifiedFile> {
   const byHeader = await classifyDicomByHeader(file);
   if (byHeader) return byHeader;
   return classifyDicomByName(file) ?? { file, category: "ignored" };
+}
+
+/** An archive is read only for the LCModel .coord files it may hold, and only as
+ *  far as it takes to tell. */
+async function classifyArchive(file: File): Promise<ClassifiedFile> {
+  try {
+    const peek = await peekCoordArchive(file);
+    return peek ? { file, category: "lcmodel-archive", coordArchive: peek } : { file, category: "ignored" };
+  } catch (e: unknown) {
+    return { file, category: "ignored", unreadable: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 /** A file of Part1's own layout under its viewer name, or null when it is not one. */
@@ -499,6 +518,8 @@ export interface ClassifiedStudy {
    *  their tables and are kept for the manifest. */
   lcmodelCoords: ClassifiedFile[];
   lcmodelTables: ClassifiedFile[];
+  /** Archives holding .coord files, read after the loose ones. */
+  lcmodelArchives: ClassifiedFile[];
   /** Part1's Parameters.mat: the matrix and voxel size of the .coord grid. */
   lcmodelParams: ClassifiedFile | null;
   /** Part1's images on that grid (csi_template, mask), which place it in scanner space. */
@@ -509,6 +530,8 @@ export interface ClassifiedStudy {
   ignored: number;
   /** Names of known outputs the viewer leaves out (Part2's per-metabolite and raw spectral maps). */
   unshown: string[];
+  /** Archives that could not be read, as "name: why". */
+  unreadable: string[];
 }
 
 export function group(classified: ClassifiedFile[]): ClassifiedStudy {
@@ -521,12 +544,14 @@ export function group(classified: ClassifiedFile[]): ClassifiedStudy {
     niftiMrs: new Map(),
     lcmodelCoords: [],
     lcmodelTables: [],
+    lcmodelArchives: [],
     lcmodelParams: null,
     gridTemplates: [],
     metaJson: null,
     waterScaling: null,
     ignored: 0,
     unshown: [],
+    unreadable: [],
   };
   const isOtherScan = otherScanTest(classified);
   const isFireCopy = fireCopyTest(classified);
@@ -574,6 +599,9 @@ export function group(classified: ClassifiedFile[]): ClassifiedStudy {
       case "lcmodel-params":
         study.lcmodelParams = cf;
         break;
+      case "lcmodel-archive":
+        study.lcmodelArchives.push(cf);
+        break;
       case "grid-template":
         study.gridTemplates.push(cf);
         break;
@@ -589,6 +617,7 @@ export function group(classified: ClassifiedFile[]): ClassifiedStudy {
         break;
       case "ignored":
         if (cf.unshown) study.unshown.push(cf.file.name);
+        else if (cf.unreadable) study.unreadable.push(`${cf.file.name}: ${cf.unreadable}`);
         else study.ignored++;
         break;
     }
@@ -745,7 +774,7 @@ export function groupFilesByStudy(classified: ClassifiedFile[]): StudyPackage[] 
   const dirToUid = new Map<string, string>();
   for (const cf of classified) {
     if (cf.studyInstanceUid) {
-      const dir = getStudyDir(cf.file);
+      const dir = getStudyDir(cf);
       if (dir) {
         dirToUid.set(dir, cf.studyInstanceUid);
       }
@@ -757,7 +786,7 @@ export function groupFilesByStudy(classified: ClassifiedFile[]): StudyPackage[] 
   const keyToDir = new Map<string, string>();
 
   for (const cf of classified) {
-    const dir = getStudyDir(cf.file);
+    const dir = getStudyDir(cf);
     const uid = cf.studyInstanceUid || (dir ? dirToUid.get(dir) : undefined);
     const key = uid || dir || "unknown_study";
 
@@ -868,7 +897,7 @@ function combineParts(packages: StudyPackage[], classified: ClassifiedFile[]): S
  *  Maps do not lift a study past one that has spectra. */
 function studyRank(pkg: StudyPackage): number {
   const has = (...cats: FileCategory[]) => pkg.files.some((cf) => cats.includes(cf.category));
-  if (has("spectra-nifti", "nifti-mrs", "spectroscopy-dicom", "lcmodel-coord")) return 2;
+  if (has("spectra-nifti", "nifti-mrs", "spectroscopy-dicom", "lcmodel-coord", "lcmodel-archive")) return 2;
   return has("map-nifti", "map-dicom") ? 1 : 0;
 }
 
@@ -936,12 +965,14 @@ export function crossCheckStudy(existing: ClassifiedFile[], incoming: Classified
   };
 }
 
-function getStudyDir(file: File): string {
-  if (!file.webkitRelativePath) return "";
+function getStudyDir(cf: ClassifiedFile): string {
+  // An archive of .coord files belongs where its coords would sit unpacked.
+  const path = cf.file.webkitRelativePath ? (cf.coordArchive?.paths[0] ?? cf.file.webkitRelativePath) : "";
+  if (!path) return "";
   // Part1's maps/Orig_<Fitter>/ is two levels down, like CoordFiles below.
-  const run = part1Run(file.webkitRelativePath);
+  const run = part1Run(path);
   if (run) return run.split("/").pop() ?? run;
-  const parts = file.webkitRelativePath.split("/");
+  const parts = path.split("/");
   // The rest of a Part1 run's maps/ too: Part2's Segmentation, Masks, Extra and the
   // clipped and ratio map folders.
   const mapsIdx = parts.lastIndexOf("maps");
@@ -956,7 +987,7 @@ function getStudyDir(file: File): string {
   const coordIdx = parts.indexOf("CoordFiles");
   if (coordIdx >= 2) return parts[coordIdx - 2];
   // Parameters.mat sits in that same <study> folder, one level up from itself.
-  if (file.name === "Parameters.mat" && parts.length >= 2) {
+  if (parts[parts.length - 1] === "Parameters.mat" && parts.length >= 2) {
     return parts[parts.length - 2];
   }
   if (parts.length >= 3) {

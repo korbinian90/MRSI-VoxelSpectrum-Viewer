@@ -6,6 +6,7 @@ import type { AnatomicalVolume } from "./anatomical";
 import { B0_REFERENCE } from "./b0Reference";
 import { channelSeriesName, combineChannels } from "./channels";
 import type { ClassifiedStudy } from "./classify";
+import { coordArchive } from "./coordArchive";
 import { loadDmi, type DmiSidecar } from "./dmi";
 import { loadLcmodelStudy, type LcmodelStudyLoad } from "./lcmodelStudy";
 import { loadNiftiMrs, parentGrid, readNiftiMrsHeader } from "./niftiMrs";
@@ -160,7 +161,7 @@ export async function loadRepetition(
  *  and no series files at all, so the curves are reassembled into the same
  *  Spectra / Fits / Baselines cubes the panel reads. Its grid comes from
  *  Parameters.mat and is placed by the run's grid template; the base image
- *  is synthesized on it. */
+ *  is synthesized on it. Loose .coord files come before archived ones. */
 export async function loadLcmodelCubes(
   g: ClassifiedStudy,
 ): Promise<{ cubes: Map<string, SpectraCube>; base: AnatomicalVolume; lcmodel: LcmodelStudyLoad }> {
@@ -171,7 +172,10 @@ export async function loadLcmodelCubes(
     .filter(([name]) => fitterOf(name) === "lcmodel")
     .flatMap(([, files]) => files.filter((cf) => cf.specmapPart).map((cf) => cf.file));
   const templates = templatesOfRun(
-    g.lcmodelCoords.map((cf) => cf.file),
+    [
+      ...g.lcmodelCoords.map((cf) => cf.file.webkitRelativePath || ""),
+      ...g.lcmodelArchives.flatMap((cf) => cf.coordArchive?.paths ?? []),
+    ],
     [...gridTemplates, ...specmaps],
   );
   const lc = await loadLcmodelStudy(
@@ -179,9 +183,11 @@ export async function loadLcmodelCubes(
     g.lcmodelParams?.file ?? null,
     undefined,
     templates,
+    g.lcmodelArchives.map((cf) => coordArchive(cf.file)),
   );
   console.info("[lcmodel] loaded", {
     files: lc.files,
+    archives: lc.archives,
     voxels: lc.voxels,
     geometry: lc.geometry,
   });
@@ -192,24 +198,31 @@ export async function loadLcmodelCubes(
   return { cubes: lc.cubes, base: { name: lc.baseName, niftiFile: lc.baseImage }, lcmodel: lc };
 }
 
-/** The grid templates of the run the .coord files belong to: the folder above
- *  spectra/CoordFiles/, where Part1 writes maps/ too, since two runs of one name
- *  in different folders can land in one study. A part added from another root
- *  names its run with more or fewer leading folders, so one run path ending the
- *  other counts as the same run too. Two groups, tried in turn: the run's own
- *  folder, then the rest. */
-export function templatesOfRun(coords: File[], templates: File[]): File[][] {
-  const runOf = (f: File, marker: string, depth: number) => {
+/** The grid templates of the run the .coord files (by path; an archived one's
+ *  as if unpacked) belong to: the folder holding the spectra/ above their
+ *  CoordFiles/ (else the folder above CoordFiles/), where Part1 writes maps/ too,
+ *  since two runs of one name in different folders can land in one study. A part
+ *  added from another root names its run with more or fewer leading folders, so
+ *  one run path ending the other counts as the same run too. Two groups, tried in
+ *  turn: the run's own folder, then the rest. */
+export function templatesOfRun(coords: string[], templates: File[]): File[][] {
+  const upTo = (parts: string[], at: number) => (at > 0 ? parts.slice(0, at) : []);
+  const coordRun = (path: string) => {
+    const parts = path.split("/");
+    const at = parts.lastIndexOf("CoordFiles");
+    const spectra = at > 0 ? parts.lastIndexOf("spectra", at - 1) : -1;
+    return upTo(parts, spectra >= 0 ? spectra : at - 1);
+  };
+  const mapsRun = (f: File) => {
     const parts = (f.webkitRelativePath || "").split("/");
-    const at = parts.lastIndexOf(marker);
-    return at - depth > 0 ? parts.slice(0, at - depth) : [];
+    return upTo(parts, parts.lastIndexOf("maps"));
   };
   const ends = (a: string[], b: string[]) => b.every((p, i) => a[a.length - b.length + i] === p);
   const same = (a: string[], b: string[]) => a.length > 0 && a.length === b.length && ends(a, b);
-  const runs = coords.map((f) => runOf(f, "CoordFiles", 1));
-  const own = templates.filter((f) => runs.some((r) => same(r, runOf(f, "maps", 0))));
+  const runs = [...new Map(coords.map((p) => coordRun(p)).map((r) => [r.join("/"), r])).values()];
+  const own = templates.filter((f) => runs.some((r) => same(r, mapsRun(f))));
   const related = templates.filter((f) => {
-    const run = runOf(f, "maps", 0);
+    const run = mapsRun(f);
     return !own.includes(f) && runs.some((r) => ends(r, run) || ends(run, r));
   });
   return [own, related];

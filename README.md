@@ -60,6 +60,10 @@ npm run typecheck    # TypeScript only
   the run's `Parameters.mat` and its position and orientation from `maps/csi_template` (or
   `maps/mask`), so a click on a map reads the spectrum of the voxel under it. Without
   `Parameters.mat` the template gives the matrix and voxel size as well.
+  The `.coord` files may also come packed, `spectra/CoordFiles` or a whole run folder as `.zip`
+  (zip64 included), `.tar`, `.tar.gz` or `.tgz`: they are read one entry at a time, never unpacked
+  whole, and a voxel present both loose and packed is read from the loose file. Archives without
+  `.coord` files, such as the source archive Part1 writes into each run, are left aside.
 - **Deuterium metabolic imaging (2H MRSI)** as a complex NIfTI cube with a JSON sidecar holding
   the spectral metadata, as written by [MRSI.jl](https://github.com/korbinian90/MRSI.jl).
 - **Phosphorus MRSI (31P)** as Siemens enhanced spectroscopy DICOM or NIfTI-MRS: the ppm axis puts

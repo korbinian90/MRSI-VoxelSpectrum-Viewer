@@ -38,6 +38,7 @@ import { matScalar, readMatFile } from "./matfile";
 import { centredAffine, invertAffine4 } from "./affine";
 import { voxelSizesMm } from "./gridAgreement";
 import { mincToNifti } from "./minc";
+import type { CoordArchive, CoordEntry } from "./coordArchive";
 import type { SpectraCube } from "./spectra";
 import { fitterOf } from "./variants";
 
@@ -75,8 +76,11 @@ export interface LcmodelStudyLoad {
   baseImage: File;
   baseName: string;
   geometry: LcmodelGeometry;
-  /** .coord files handed in. */
+  /** .coord files read, loose and from archives. */
   files: number;
+  /** The .coord entries read from each archive, and those left unread because a
+   *  loose file or an earlier archive's entry of the same name came first. */
+  archives: { name: string; coords: number; duplicates: number }[];
   /** Voxels actually placed into the cubes; the rest of the grid stays empty. */
   voxels: number;
   /** One line per file left out, saying which and why. */
@@ -125,26 +129,33 @@ export function chooseSpectralSource(
  * another file already filled: the remaining voxels are still worth showing,
  * and `skipped` says what was dropped so the count can be shown beside the
  * count of files seen.
+ *
+ * The entries of `archives` follow the loose files, archive by archive. An
+ * entry named like a file read before it is the same voxel kept twice and is
+ * passed over unread; an archive that fails partway keeps what it gave.
  */
 export async function loadLcmodelStudy(
-  files: File[],
+  files: CoordEntry[],
   parameters: File | null = null,
   name = "LCModel",
   templates: File[][] = [],
+  archives: CoordArchive[] = [],
 ): Promise<LcmodelStudyLoad> {
   const skipped: string[] = [];
   const notes: string[] = [];
   const placed = new Map<string, PlacedVoxel>();
-  let axis: LcmodelCoord | null = null;
-  let grid: PpmGrid | null = null;
+  // Set by place(); typed by assertion so the check after the reads is not narrowed to null.
+  let axis = null as LcmodelCoord | null;
+  let grid = null as PpmGrid | null;
+  let seen = 0;
 
-  for (const f of files) {
+  const place = (f: { name: string }, text: string) => {
     let coord: LcmodelCoord;
     try {
-      coord = parseCoord(await f.text());
+      coord = parseCoord(text);
     } catch (e: unknown) {
       skipped.push(`${f.name}: ${reason(e)}`);
-      continue;
+      return;
     }
     for (const w of coord.concentrationWarnings) notes.push(`${f.name}: ${w}`);
     // The name inside the file is authoritative, but Part1 has been seen to
@@ -152,11 +163,11 @@ export async function loadLcmodelStudy(
     const v = coord.voxel ?? parseVoxelName(f.name);
     if (!v) {
       skipped.push(`${f.name}: no _x_y_z voxel indices`);
-      continue;
+      return;
     }
     if (v.x < 1 || v.y < 1 || v.z < 1) {
       skipped.push(`${f.name}: voxel x${v.x} y${v.y} z${v.z} is not a 1-based index`);
-      continue;
+      return;
     }
     if (!axis || !grid) {
       try {
@@ -164,11 +175,11 @@ export async function loadLcmodelStudy(
         axis = coord;
       } catch (e: unknown) {
         skipped.push(`${f.name}: ${reason(e)}`);
-        continue;
+        return;
       }
     } else if (!sameAxis(axis, coord)) {
       skipped.push(`${f.name}: ppm axis differs from ${axis.voxelName}`);
-      continue;
+      return;
     }
     const key = `${v.x},${v.y},${v.z}`;
     const clash = placed.get(key);
@@ -176,13 +187,51 @@ export async function loadLcmodelStudy(
       // Overwriting would leave both files in the count while only one is
       // drawn, and nothing in the viewer could say which.
       skipped.push(`${f.name}: voxel x${v.x} y${v.y} z${v.z} already loaded from ${clash.file}`);
-      continue;
+      return;
     }
     placed.set(key, { ...v, coord, file: f.name });
+  };
+
+  for (const f of files) {
+    seen++;
+    try {
+      place(f, await f.text());
+    } catch (e: unknown) {
+      skipped.push(`${f.name}: ${reason(e)}`);
+    }
   }
+  // An archive entry named like a file read before it is the same voxel kept twice.
+  const names = new Set(files.map((f) => f.name));
+  const archived: LcmodelStudyLoad["archives"] = [];
+  const broken: string[] = [];
+  for (const archive of archives) {
+    const entry = { name: archive.name, coords: 0, duplicates: 0 };
+    archived.push(entry);
+    const own: string[] = [];
+    try {
+      for await (const f of archive.entries()) {
+        if (names.has(f.name)) {
+          entry.duplicates++;
+          continue;
+        }
+        // An entry that cannot be read breaks the archive, not just itself.
+        const text = await f.text();
+        own.push(f.name);
+        seen++;
+        entry.coords++;
+        place(f, text);
+      }
+    } catch (e: unknown) {
+      broken.push(`${archive.name}: ${reason(e)}; ${entry.coords} .coord read from it before that`);
+    }
+    for (const n of own) names.add(n);
+  }
+  notes.push(...broken);
 
   if (!axis || !grid || placed.size === 0) {
-    throw new Error(`lcmodel: no usable .coord files (${files.length} seen, ${skipped.length} skipped)`);
+    throw new Error(
+      [`lcmodel: no usable .coord files (${seen} seen, ${skipped.length} skipped)`, ...broken].join("; "),
+    );
   }
 
   const voxels = [...placed.values()];
@@ -232,7 +281,8 @@ export async function loadLcmodelStudy(
     baseImage: float32NiftiFile(total, geometry.dims, aff, baseName),
     baseName,
     geometry,
-    files: files.length,
+    files: seen,
+    archives: archived,
     voxels: voxels.length,
     skipped,
     notes,

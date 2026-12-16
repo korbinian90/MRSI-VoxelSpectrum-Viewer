@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
+import { archiveFile, tarGzBytes, zipBytes } from "./archiveFixture";
 import { B0_REFERENCE } from "./b0Reference";
+import { classify, group } from "./classify";
 import { assignRelativePath } from "./dropFiles";
 import { coordFile } from "./lcmodelFixture";
 import { makeComplexNifti } from "./niftiFixture";
@@ -226,9 +228,47 @@ describe("loadLcmodelCubes", () => {
   });
 });
 
+describe("loadLcmodelCubes from archives", () => {
+  const template = (run: string, x0: number) =>
+    assignRelativePath(
+      new File(
+        [
+          float32NiftiFile(
+            new Float32Array(8 * 6 * 3),
+            [8, 6, 3],
+            new Float64Array([-4, 0, 0, x0, 0, -4, 0, 40, 0, 0, 5, -10, 0, 0, 0, 1]),
+            "csi_template",
+          ),
+        ],
+        "csi_template.nii",
+      ),
+      `cohort/${run}/run/maps/csi_template.nii`,
+    );
+
+  it("places archived coords by the templates of the run the archive sits in", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const coord = {
+      path: "CoordFiles/NoName_x02_y03_z01.coord",
+      data: await coordFile("NoName_x02_y03_z01", 1).text(),
+    };
+    for (const [bytes, name] of [
+      [zipBytes([coord]), "CoordFiles.zip"],
+      [tarGzBytes([coord]), "CoordFiles.tar.gz"],
+    ] as const) {
+      const archive = archiveFile(bytes, `cohort/a/run/spectra/${name}`);
+      const g = group(await classify([template("b", 99), template("a", 30), archive]));
+      const { cubes, lcmodel } = await loadLcmodelCubes(g);
+      expect(lcmodel.archives).toEqual([{ name, coords: 1, duplicates: 0 }]);
+      expect(lcmodel.geometry.placedBy).toBe("csi_template.nii");
+      expect(cubes.get("Spectra")!.voxelToRasMm![3]).toBeCloseTo(30, 4);
+    }
+    info.mockRestore();
+  });
+});
+
 describe("templatesOfRun", () => {
   const at = (path: string) => assignRelativePath(new File([], path.split("/").pop()!), path);
-  const coords = [at("cohort/a/run/spectra/CoordFiles/NoName_x01_y01_z01.coord")];
+  const coords = ["cohort/a/run/spectra/CoordFiles/NoName_x01_y01_z01.coord"];
 
   it("keeps the templates of the coords' run, not of a run of the same name elsewhere", () => {
     const own = at("cohort/a/run/maps/mask.nii");
@@ -248,12 +288,17 @@ describe("templatesOfRun", () => {
     expect(templatesOfRun(coords, [foreign, own])).toEqual([[own], [foreign]]);
   });
 
+  it("finds the run above spectra/ when an archive adds a folder below it", () => {
+    const own = at("cohort/a/run/maps/mask.nii");
+    expect(templatesOfRun(["cohort/a/run/spectra/coords/CoordFiles/x.coord"], [own])).toEqual([[own], []]);
+  });
+
   it("keeps templates and coords chosen without their run folder", () => {
     const loose = at("maps/csi_template.nii");
     expect(templatesOfRun(coords, [loose])).toEqual([[], [loose]]);
     const other = at("cohort/b/run/maps/csi_template.nii");
-    expect(templatesOfRun([at("CoordFiles/NoName_x01_y01_z01.coord")], [other])).toEqual([[], [other]]);
-    const runless = [at("spectra/CoordFiles/NoName_x01_y01_z01.coord")];
+    expect(templatesOfRun(["CoordFiles/NoName_x01_y01_z01.coord"], [other])).toEqual([[], [other]]);
+    const runless = ["spectra/CoordFiles/NoName_x01_y01_z01.coord"];
     const rooted = at("run/maps/csi_template.nii");
     expect(templatesOfRun(runless, [loose, rooted])).toEqual([[], [loose, rooted]]);
   });

@@ -236,6 +236,25 @@ describe("loadStudy", () => {
     expect(s.got.lcmodel).toEqual([null, 1]);
   });
 
+  it("loads the rest of a study whose only .coord archive is unreadable", async () => {
+    const p = pendingLoaders();
+    const s = recordingSink();
+    const g = testStudy({ lcmodelArchives: [classified(new File([], "CoordFiles.zip"), "lcmodel-archive")] });
+    const done = loadStudy(g, 1, s.sink, () => false, p.loaders);
+    p.series.resolve(series({}));
+    await settle();
+    expect(p.log).toEqual(["seriesCubes", "lcmodelCubes"]);
+    p.lcmodel.reject(new Error("CoordFiles.zip is encrypted"));
+    p.grids.resolve(null);
+    p.empty.resolve(new Set());
+    await done;
+    expect(s.got.error).toBeUndefined();
+    expect((s.got.spectra[0] as { warnings: string[] }).warnings).toContain(
+      ".coord files not read: CoordFiles.zip is encrypted",
+    );
+    expect(s.steps).toContain("done");
+  });
+
   it("counts the .coord files left unread beside spectroscopy series", async () => {
     const p = pendingLoaders();
     const s = recordingSink();
