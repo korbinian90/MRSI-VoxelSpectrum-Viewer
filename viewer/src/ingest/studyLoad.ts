@@ -21,6 +21,7 @@ import { atRepetition } from "./repetitions";
 import { checkSpectralGrids, loadGridGeometry, type GridGeometry, type SpectraCube } from "./spectra";
 import { loadLcmodelCubes, loadSeriesCubes } from "./studyCubes";
 import { spanAll } from "./loadTrace";
+import { seriesBase } from "./variants";
 
 /** What the load reads a study with. */
 export interface StudyLoaders {
@@ -96,9 +97,21 @@ export async function loadStudy(
     sink.b0References(b0References);
     reps.delete(B0_REFERENCE);
     const coords = g.lcmodelCoords.length;
-    if (chooseSpectralSource(reps.size, coords) === "lcmodel") {
-      const lc = await loaders.lcmodelCubes(g);
-      if (cancelled()) return;
+    // LCModel's spectral maps loaded already stay when no .coord file is readable.
+    const lc =
+      chooseSpectralSource(reps.keys(), coords) !== "lcmodel"
+        ? null
+        : reps.size > 0
+          ? await loaders.lcmodelCubes(g).catch((e: unknown) => {
+              warnings = [...warnings, `.coord files not read: ${e instanceof Error ? e.message : String(e)}`];
+              return null;
+            })
+          : await loaders.lcmodelCubes(g);
+    if (cancelled()) return;
+    if (lc) {
+      if (reps.size > 0) {
+        lc.lcmodel.notes.push(`${[...reps.keys()].join(", ")} not shown: read from the .coord files instead`);
+      }
       reps = new Map([...lc.cubes].map(([k, c]) => [k, [c]]));
       keys = [null];
       bases = [lc.base];
@@ -108,7 +121,8 @@ export async function loadStudy(
     }
     const cubes = atRepetition(reps, 0);
     if (!bases.some((b) => b) && g.anatomicals.size === 0 && g.maps.size === 0) {
-      const source = b0References.find((c) => c) ?? cubes.get("Spectra");
+      const full = cubes.get("Spectra") ?? [...cubes.values()].find((c) => seriesBase(c.name) === "Spectra");
+      const source = b0References.find((c) => c) ?? full;
       const file = source ? await loaders.signalImage(source, cancelled).catch(() => null) : null;
       if (cancelled()) return;
       if (source && file) bases = [{ name: `${source.name}_signal`, niftiFile: file }];

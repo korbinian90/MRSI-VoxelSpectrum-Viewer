@@ -16,7 +16,7 @@ import {
 } from "./mapCompare";
 import { mapSources, SPECTRA_SOURCE } from "./mapSources";
 
-const FITTERS = { phive: "PHIVE", spreg: "SpatialRegu" } as const;
+const FITTERS = { phive: "PHIVE", spreg: "SpatialRegu", lcmodel: "LCModel" } as const;
 
 const NAMES = ["NAA_walrus_phive", "Cr_walrus_phive", "NAA_walrus_spreg", "NAA_walrus_lcmodel", "B0map_Hz"];
 const info = mapSources(

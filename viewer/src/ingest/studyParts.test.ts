@@ -148,7 +148,7 @@ describe("a Part1 run loaded in parts", () => {
 
   it("takes the maps folder chosen on its own as the run's maps", async () => {
     const g = group(await load(RUN.map((p) => file(p))));
-    expect([...g.spectra.keys()].sort()).toEqual(["Fits_phive", "Fits_spreg", "Spectra"]);
+    expect([...g.spectra.keys()].sort()).toEqual(["Fits_phive", "Fits_spreg", "Spectra", "Spectra_unprocessed"]);
     expect([...g.maps.keys()].sort()).toEqual(["NAA_crlb_phive", "NAA_iu_spreg", "NAA_phive", "NAA_spreg"]);
     expect([...g.anatomicals.keys()]).toEqual(["magnitude"]);
   });
@@ -270,7 +270,7 @@ describe("a whole folder", () => {
             "run/maps/Orig/Glu_amp_map.mnc map-nifti Glu_walrus_lcmodel  ",
             "run/maps/QualityAndOutlier_Clip/Glu_amp_map.nii map-nifti Glu_walrus_lcmodel_clip  ",
             "run/maps/WaterReference/Water_amp_map.nii.gz map-nifti Water_amp_map  ",
-            "run/maps/SpecMap_Raw_real.nii.gz spectra-nifti Spectra 297221816 false",
+            "run/maps/SpecMap_Raw_real.nii.gz spectra-nifti Spectra_unprocessed 297221816 false",
             "run/maps/SpecMap_Processed_real.nii.gz spectra-nifti Spectra_walrus 297221816 true",
             "run/maps/SpecMap_PHIVEFit_real.nii.gz spectra-nifti Fits_walrus_phive 297221816 true",
             "run/maps/csi_template.nii.gz grid-template   ",
@@ -379,7 +379,7 @@ describe("additions while others run", () => {
     expect([...g.spectra.keys()].sort()).toEqual([
       "Fits_walrus_phive",
       "Fits_walrus_spreg",
-      "Spectra",
+      "Spectra_unprocessed",
       "Spectra_walrus",
     ]);
   });

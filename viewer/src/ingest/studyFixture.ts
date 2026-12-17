@@ -18,6 +18,7 @@ export function testStudy(over: Partial<ClassifiedStudy> = {}): ClassifiedStudy 
     metaJson: null,
     waterScaling: null,
     ignored: 0,
+    unshown: [],
     ...over,
   };
 }

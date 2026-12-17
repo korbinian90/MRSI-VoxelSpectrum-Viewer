@@ -58,7 +58,8 @@ npm run typecheck    # TypeScript only
   processing tokens (for example `WALRUS`, `WALINET`, `PHIVE`, `SpatialRegu`), including folder
   layouts with LCModel `.coord` files per voxel. Their grid takes its matrix and voxel size from
   the run's `Parameters.mat` and its position and orientation from `maps/csi_template` (or
-  `maps/mask`), so a click on a map reads the spectrum of the voxel under it.
+  `maps/mask`), so a click on a map reads the spectrum of the voxel under it. Without
+  `Parameters.mat` the template gives the matrix and voxel size as well.
 - **Deuterium metabolic imaging (2H MRSI)** as a complex NIfTI cube with a JSON sidecar holding
   the spectral metadata, as written by [MRSI.jl](https://github.com/korbinian90/MRSI.jl).
 - **Phosphorus MRSI (31P)** as Siemens enhanced spectroscopy DICOM or NIfTI-MRS: the ppm axis puts
@@ -98,6 +99,12 @@ several folders to load them in one step.
   `CombinedCSI_beforeWalrus.mat` is a run of its own: it reads only its own files and is never
   merged with another run. Parts chosen without a run folder (loose files, the `maps` folder or a
   map folder) join the run of the selection when there is exactly one.
+  `SpecMap_Processed`, the spectra the fitters fit, is the main spectrum under the fits;
+  `SpecMap_Raw`, the spectra before the run's processing, shows as "Spectrum (unprocessed)" and is
+  never paired with a fit.
+  Part2's `SpecMap_LCM{Input,Fit,Baseline}.nii.gz` (its `-S` option) show as LCModel's fitted
+  spectrum, fit and baseline; its per-metabolite and raw spectral maps are listed, not shown. Where
+  the run's `spectra/CoordFiles` are loaded too, the `.coord` files are read instead.
 - Runs with `rep_<n>/` result folders: maps, spectra and anatomical images in any split. A
   spectra NIfTI needs its `.grid.json` and the run's `meta.json`, or its `.mrs.nii.gz` companion.
 - DICOM: series folders in any split. A series of another acquisition (another
@@ -124,6 +131,8 @@ metabolite the mean ± SD over the ROI voxels. Quality thresholds (CRLB or SD, S
 the voxels that fail them from the map overlay. While a threshold is on, the ROI statistics, the
 profiles and the ROI mean spectrum use only the voxels the map on screen keeps, and each row of the
 ROI table leaves out the voxels that fail its own uncertainty or the shared SNR and linewidth limits.
+With the map source "From spectra" the profile and the ROI statistics follow the spectral-point
+or ppm-band image on screen.
 
 ## Citation
 

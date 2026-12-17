@@ -260,6 +260,14 @@ describe("loadLcmodelStudy placement", () => {
   const params = () => parametersFile([16, 16, 5], [220, 220, 120]);
   const csi = tiltedAffine([13.75, 13.75, 24], [103, 120, -30]);
 
+  it("tries a run's other grid files after all its templates", async () => {
+    const elsewhere = tiltedAffine([13.75, 13.75, 24], [-50, 10, 0]);
+    const load = await loadLcmodelStudy(coords(), params(), "LCModel", [
+      [template("SpecMap_LCMFit", [16, 16, 5], elsewhere), template("mask_zf", [16, 16, 5], csi)],
+    ]);
+    expect(load.geometry.placedBy).toBe("mask_zf.nii");
+  });
+
   it("places the grid where its csi_template is, for the volume and the picks", async () => {
     const load = await loadLcmodelStudy(coords(), params(), "LCModel", [[template("csi_template", [16, 16, 5], csi)]]);
     expect(load.geometry.placedBy).toBe("csi_template.nii");
@@ -318,9 +326,44 @@ describe("loadLcmodelStudy placement", () => {
     expect(load.notes).toEqual(["csi_template.nii: its affine is not invertible"]);
   });
 
-  it("does not place an index grid that Parameters.mat did not declare", async () => {
-    const load = await loadLcmodelStudy(coords(), null, "LCModel", [[template("csi_template", [8, 7, 3], csi)]]);
+  it("takes matrix, voxel size and placement from the template without Parameters.mat", async () => {
+    const load = await loadLcmodelStudy(coords(), null, "LCModel", [
+      [template("mask", [16, 16, 5], tiltedAffine([1, 1, 1], [0, 0, 0])), template("csi_template", [16, 16, 5], csi)],
+    ]);
+    expect(load.geometry.placedBy).toBe("csi_template.nii");
+    expect(load.geometry.source).toBe("csi_template.nii");
+    expect(load.geometry.dims).toEqual([16, 16, 5]);
+    load.geometry.voxelMm!.forEach((v, i) => expect(v).toBeCloseTo([13.75, 13.75, 24][i], 4));
+    expect(load.notes).toEqual(["placed by csi_template.nii; no Parameters.mat, matrix from the template"]);
+    const cube = load.cubes.get("Spectra")!;
+    expect(cube.shape).toEqual([16, 16, 5, 4]);
+    csi.forEach((v, i) => expect(cube.voxelToRasMm![i]).toBeCloseTo(v, 4));
+    const mm = applyAffine(csi, [7.3, 6.3, 1.7]);
+    const { index } = pickedCubeVoxel(null, cube, { mm, voxel: [0, 0, 0], dims: [16, 16, 5] });
+    expect(index).toEqual([7, 6, 2]);
+    expect((await voxelSpectrum(cube, ...index!)).real[0]).toBe(2);
+  });
+
+  it("takes the template that holds every fitted voxel when Parameters.mat contradicts the coords", async () => {
+    const load = await loadLcmodelStudy(coords(), parametersFile([4, 4, 2], [220, 220, 120]), "LCModel", [
+      [template("csi_template", [8, 7, 2], csi), template("mask", [8, 7, 3], csi)],
+    ]);
+    expect(load.geometry.placedBy).toBe("mask.nii");
+    expect(load.geometry.dims).toEqual([8, 7, 3]);
+    expect(load.notes).toEqual([
+      "placed by mask.nii; Parameters.mat declares a 4x4x2 grid but a .coord names voxel x8 y7 z3, matrix from the template",
+    ]);
+  });
+
+  it("keeps the index grid when no template holds every fitted voxel", async () => {
+    const load = await loadLcmodelStudy(coords(), null, "LCModel", [[template("csi_template", [8, 6, 3], csi)]]);
     expect(load.geometry.placedBy).toBeNull();
+    expect(load.geometry.voxelMm).toBeNull();
+    expect(load.geometry.dims).toEqual([8, 7, 3]);
+    expect(load.notes).toEqual([
+      "no grid template holds voxel x8 y7 z3",
+      "no Parameters.mat: grid taken from the voxel indices, voxel size unknown",
+    ]);
   });
 
   it("reads a MINC template in the MINC build only", async () => {
@@ -345,15 +388,22 @@ function floatSlicesBytes(): Uint8Array<ArrayBuffer> {
 
 describe("chooseSpectralSource", () => {
   it("prefers the series cubes when any of them loaded", () => {
-    expect(chooseSpectralSource(3, 0)).toBe("series");
+    expect(chooseSpectralSource(["Spectra", "Fits", "Baselines"], 0)).toBe("series");
     // A folder holding BOTH layouts: Part1's CoordFiles sit under the same
     // spectra/ directory a NIfTI bundle uses, so both are classified. Reaching
     // for the LCModel branch here is what discarded the real series.
-    expect(chooseSpectralSource(3, 44)).toBe("series");
+    expect(chooseSpectralSource(["Spectra", "Fits", "Baselines"], 44)).toBe("series");
   });
 
   it("uses the LCModel fits only when no series loaded", () => {
-    expect(chooseSpectralSource(0, 44)).toBe("lcmodel");
-    expect(chooseSpectralSource(0, 0)).toBe("none");
+    expect(chooseSpectralSource([], 44)).toBe("lcmodel");
+    expect(chooseSpectralSource([], 0)).toBe("none");
+  });
+
+  it("reads LCModel's spectral maps without the .coord files, and the .coord files when both are there", () => {
+    const lcm = ["Spectra_window_lcmodel", "Fits_lcmodel", "Baselines_lcmodel"];
+    expect(chooseSpectralSource(lcm, 0)).toBe("series");
+    expect(chooseSpectralSource(lcm, 44)).toBe("lcmodel");
+    expect(chooseSpectralSource([...lcm, "Spectra_walrus"], 44)).toBe("series");
   });
 });

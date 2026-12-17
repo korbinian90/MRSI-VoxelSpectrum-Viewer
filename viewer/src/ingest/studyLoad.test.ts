@@ -201,6 +201,41 @@ describe("loadStudy", () => {
     expect(s.got.base).toEqual([null, null]);
   });
 
+  it("reads the .coord files in place of LCModel's spectral maps made from them, and says so", async () => {
+    const p = pendingLoaders();
+    const s = recordingSink();
+    const g = testStudy({ lcmodelCoords: [classified(new File([], "x.coord"), "lcmodel-coord")] });
+    const done = loadStudy(g, 1, s.sink, () => false, p.loaders);
+    p.series.resolve(series({ Fits_lcmodel: [testCube({ name: "Fits_lcmodel" })] }));
+    await settle();
+    expect(p.log).toEqual(["seriesCubes", "lcmodelCubes"]);
+    const lcmodel = { voxels: 1, notes: [] as string[] } as LcmodelStudyLoad;
+    const base = { name: "lc_signal", niftiFile: new File([], "lc.nii") };
+    p.lcmodel.resolve({ cubes: new Map([["Spectra", testCube()]]), base, lcmodel });
+    p.grids.resolve(null);
+    p.empty.resolve(new Set());
+    await done;
+    expect([...(s.got.spectra[0] as { cubes: Map<string, unknown> }).cubes.keys()]).toEqual(["Spectra"]);
+    expect(lcmodel.notes).toEqual(["Fits_lcmodel not shown: read from the .coord files instead"]);
+  });
+
+  it("keeps LCModel's spectral maps when no .coord file is readable", async () => {
+    const p = pendingLoaders();
+    const s = recordingSink();
+    const g = testStudy({ lcmodelCoords: [classified(new File([], "x.coord"), "lcmodel-coord")] });
+    const done = loadStudy(g, 1, s.sink, () => false, p.loaders);
+    p.series.resolve(series({ Fits_lcmodel: [testCube({ name: "Fits_lcmodel" })] }));
+    await settle();
+    p.lcmodel.reject(new Error("no readable .coord file"));
+    p.grids.resolve(null);
+    p.empty.resolve(new Set());
+    await done;
+    const got = s.got.spectra[0] as { cubes: Map<string, unknown>; warnings: string[] };
+    expect([...got.cubes.keys()]).toEqual(["Fits_lcmodel"]);
+    expect(got.warnings).toContain(".coord files not read: no readable .coord file");
+    expect(s.got.lcmodel).toEqual([null, 1]);
+  });
+
   it("counts the .coord files left unread beside spectroscopy series", async () => {
     const p = pendingLoaders();
     const s = recordingSink();
@@ -241,6 +276,26 @@ describe("loadStudy", () => {
     await none;
     expect(t.got.base[0]).toBeNull();
     expect(t.got.base[1]).toMatch(/^No displayable image found/);
+  });
+
+  it("collapses the base image from the suppressed spectra of a study without plain Spectra", async () => {
+    const p = pendingLoaders();
+    const s = recordingSink();
+    const cube = testCube({ name: "Spectra_walrus" });
+    const done = loadStudy(testStudy(), 1, s.sink, () => false, p.loaders);
+    p.series.resolve(
+      series({ Spectra_unprocessed: [testCube({ name: "Spectra_unprocessed" })], Spectra_walrus: [cube] }),
+    );
+    await settle();
+    expect(p.log).toEqual(["seriesCubes", "signalImage"]);
+    const file = new File([], "signal.nii");
+    p.signal.resolve(file);
+    p.grids.resolve(null);
+    p.empty.resolve(new Set());
+    await done;
+    expect((s.got.spectra[0] as { bases: unknown[] }).bases).toEqual([
+      { name: "Spectra_walrus_signal", niftiFile: file },
+    ]);
   });
 
   it("does not hand over a superseded study's collapsed base image", async () => {

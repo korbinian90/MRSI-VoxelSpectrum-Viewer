@@ -13,6 +13,7 @@ import { loadSpecMap } from "./part1Layout";
 import { onRepetitions, repetitionFolder, splitRepetitions, studyRepetitions } from "./repetitions";
 import { loadSpectraCube, type SpectraCube } from "./spectra";
 import { readJson, spectralMetaFields, spectralMetaFrom } from "./spectralMeta";
+import { fitterOf } from "./variants";
 
 /** Every spectroscopy series of a scanner DICOM folder or a NIfTI bundle
  *  (schema Form A / Form B). A complex NIfTI cube (2H DMI) goes through
@@ -163,9 +164,15 @@ export async function loadRepetition(
 export async function loadLcmodelCubes(
   g: ClassifiedStudy,
 ): Promise<{ cubes: Map<string, SpectraCube>; base: AnatomicalVolume; lcmodel: LcmodelStudyLoad }> {
+  // LCModel's spectral maps carry the header of the run's maps, so they place
+  // the grid after the run's own templates.
+  const gridTemplates = g.gridTemplates.map((cf) => cf.file);
+  const specmaps = [...g.spectra]
+    .filter(([name]) => fitterOf(name) === "lcmodel")
+    .flatMap(([, files]) => files.filter((cf) => cf.specmapPart).map((cf) => cf.file));
   const templates = templatesOfRun(
     g.lcmodelCoords.map((cf) => cf.file),
-    g.gridTemplates.map((cf) => cf.file),
+    [...gridTemplates, ...specmaps],
   );
   const lc = await loadLcmodelStudy(
     g.lcmodelCoords.map((cf) => cf.file),
@@ -178,7 +185,7 @@ export async function loadLcmodelCubes(
     voxels: lc.voxels,
     geometry: lc.geometry,
   });
-  const others = g.gridTemplates.length - templates.flat().length;
+  const others = gridTemplates.length - templates.flat().filter((f) => !specmaps.includes(f)).length;
   if (others > 0 && lc.geometry.placedBy === null) lc.notes.push(`${others} grid templates belong to another run`);
   for (const line of lc.notes) console.warn(`[lcmodel] ${line}`);
   for (const line of lc.skipped) console.warn(`[lcmodel] skipped ${line}`);

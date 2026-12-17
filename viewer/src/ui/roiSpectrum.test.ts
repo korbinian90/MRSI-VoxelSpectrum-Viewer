@@ -9,7 +9,7 @@ import { readRoi, type RoiSink } from "./roiSpectrum";
 import { readPick, type Complex, type PickReaders, type PickSink, type PickState } from "./spectrumPick";
 import { spectrumCatalog } from "./spectrumSeries";
 
-const FITTERS = { phive: "PHIVE", spreg: "SpatialRegu" } as const;
+const FITTERS = { phive: "PHIVE", spreg: "SpatialRegu", lcmodel: "LCModel" } as const;
 /** Three voxels in x, time domain so the display B0 correction can shift them. */
 const cube = (over: Partial<SpectraCube> = {}) =>
   testCube({ shape: [3, 1, 1, 8], isTimeDomain: true, rasMmToVoxel: invertAffine4(AFFINE), ...over });

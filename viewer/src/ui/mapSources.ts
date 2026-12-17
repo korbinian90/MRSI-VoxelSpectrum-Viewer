@@ -64,7 +64,7 @@ function makerOf(name: string): Fitter | "lcmodel" | "lcmodel_clip" | null {
   return fitterOf(n);
 }
 
-const MAKER_ORDER = [...FITTER_ORDER, "lcmodel", "lcmodel_clip"];
+const MAKER_ORDER = [...FITTER_ORDER, "lcmodel_clip"];
 
 /**
  * The sources of a study's maps, in display order, and the source of each map

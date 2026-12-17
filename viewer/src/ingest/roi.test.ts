@@ -20,6 +20,7 @@ import {
   roiMaskFromNifti,
   roiMembers,
   shownMapField,
+  shownMapFrame,
   shownMapVolume,
   type RoiMask,
 } from "./roi";
@@ -284,6 +285,20 @@ describe("shownMapField", () => {
     expect(Array.from(shownMapField(buf, "NAA", 1).hz)).toEqual([3, 4]);
     expect(Array.from(shownMapField(buf, "NAA", 7).hz)).toEqual([5, 6]);
     expect(Array.from(shownMapField(buf, "NAA").hz)).toEqual([1, 2]);
+  });
+});
+
+describe("shownMapFrame", () => {
+  it("reads one volume of a 4D file, the last one past its end", async () => {
+    const out = new ArrayBuffer(NIFTI_HEADER_BYTES + 6 * 4);
+    writeNiftiHeader(new DataView(out), [2, 1, 1, 3], GRID.affine, NIFTI_FLOAT32);
+    new Float32Array(out, NIFTI_HEADER_BYTES).set([1, 2, 3, 4, 5, 6]);
+    const file = new File([out], "spectral.nii");
+    const b = await shownMapFrame(file, "Spectrum 2.01 ppm", 1);
+    expect([b.name, Array.from(b.hz), b.dims]).toEqual(["Spectrum 2.01 ppm", [3, 4], [2, 1, 1]]);
+    expect(Array.from(b.rasMmToVoxel!)).toEqual(Array.from(invertAffine4(GRID.affine)!));
+    expect(Array.from((await shownMapFrame(file, "x", 9)).hz)).toEqual([5, 6]);
+    expect(Array.from((await shownMapFrame(file, "x", 0)).hz)).toEqual([1, 2]);
   });
 });
 
