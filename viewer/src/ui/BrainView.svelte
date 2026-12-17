@@ -140,6 +140,8 @@
   let loadedBandKey: string | null = null;
   /** The band's layer in the volumes on screen; -1 without one. */
   let loadedBandIndex = -1;
+  /** Loads handed to NiiVue and not yet settled. */
+  let loadsInFlight = 0;
   // Only the band's identity reloads the volumes; its data is written in place.
   const bandName = $derived(band?.name ?? null);
   const bandFile = $derived(band?.niftiFile ?? null);
@@ -341,8 +343,8 @@
   async function showBand(): Promise<void> {
     const b = band;
     // A load under way may have dropped the band layer already; the load writes it when it ends.
-    if (!nv || !b || loadedBandKey !== b.name || loadsStarted !== shownLoad) return;
-    if (loadedBandIndex < 0 || loadedBandIndex >= nv.volumes.length) return;
+    if (!nv || !b || loadedBandKey !== b.name || loadsInFlight > 0) return;
+    if ((nv.volumes[loadedBandIndex] as { name?: string } | undefined)?.name !== "profile") return;
     await nv
       .updateVolumeData(loadedBandIndex, b.data)
       .catch((err: unknown) => console.error("updateVolumeData(band) failed:", err));
@@ -531,6 +533,12 @@
         return true;
       });
       loadQueue = handed.catch(() => undefined);
+      loadsInFlight++;
+      // Registered first, so it runs before the handlers below.
+      const settled = () => {
+        loadsInFlight--;
+      };
+      handed.then(settled, settled);
       handed
         .then(async (loaded) => {
           if (!loaded || !nv) return;

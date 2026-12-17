@@ -118,7 +118,7 @@
               const hi = fromZero ? Math.max(0, max) : max;
               const lo = fromZero ? Math.min(0, min) : min;
               const pad = 0.05 * (hi - lo || Math.abs(hi) || Math.abs(lo) || 1);
-              return [fromZero && min >= 0 ? 0 : lo - pad, fromZero && max <= 0 ? 0 : hi + pad];
+              return [fromZero && min >= 0 ? 0 : lo - pad, fromZero && max <= 0 && min < 0 ? 0 : hi + pad];
             },
           },
         },
