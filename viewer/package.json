@@ -1,6 +1,6 @@
 {
   "name": "mrsi-viewer",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Single-file browser viewer for MRSI metabolite maps and voxel spectra",
   "license": "MIT",
