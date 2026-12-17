@@ -138,6 +138,11 @@
   let loadedOverlayKey: string | null = null;
   let loadedRoiKey: string | null = null;
   let loadedBandKey: string | null = null;
+  /** The band's layer in the volumes on screen; -1 without one. */
+  let loadedBandIndex = -1;
+  // Only the band's identity reloads the volumes; its data is written in place.
+  const bandName = $derived(band?.name ?? null);
+  const bandFile = $derived(band?.niftiFile ?? null);
   /** The label colormaps the ROI and the band outlines are drawn with. */
   let roiColormap = "";
   let bandColormap = "";
@@ -335,9 +340,11 @@
   /** Write the band's voxels into its layer, the last one, once it is on screen. */
   async function showBand(): Promise<void> {
     const b = band;
-    if (!nv || !b || loadedBandKey !== b.name || nv.volumes.length === 0) return;
+    // A load under way may have dropped the band layer already; the load writes it when it ends.
+    if (!nv || !b || loadedBandKey !== b.name || loadsStarted !== shownLoad) return;
+    if (loadedBandIndex < 0 || loadedBandIndex >= nv.volumes.length) return;
     await nv
-      .updateVolumeData(nv.volumes.length - 1, b.data)
+      .updateVolumeData(loadedBandIndex, b.data)
       .catch((err: unknown) => console.error("updateVolumeData(band) failed:", err));
   }
 
@@ -445,7 +452,7 @@
     const anatomicalKey = volume?.name ?? null;
     const overlayKey = overlay?.name ?? null;
     const roiKey = roi?.name ?? null;
-    const bandKey = band && bandColormap ? band.name : null;
+    const bandKey = bandName && bandColormap ? bandName : null;
 
     const transform = display;
     const dk = displayKey;
@@ -492,9 +499,9 @@
           isColorbarVisible: false,
         });
       }
-      if (band && bandKey) {
+      if (bandFile && bandKey) {
         layers.push({
-          url: band.niftiFile,
+          url: bandFile,
           name: "profile",
           colormap: bandColormap,
           // A band one voxel wide has no interior to drop, so it is tinted, not outlined.
@@ -534,6 +541,7 @@
           loadedOverlayKey = overlayKey;
           loadedRoiKey = roiKey;
           loadedBandKey = bandKey;
+          loadedBandIndex = bandKey !== null ? layers.length - 1 : -1;
           loadedDisplayKey = dk;
           shownTransform = transform;
           shownToWorld = transform ? invertAffine4(transform) : null;

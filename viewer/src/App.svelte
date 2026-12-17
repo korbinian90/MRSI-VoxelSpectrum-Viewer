@@ -919,6 +919,10 @@
     fitWindowOn = true;
 
     // Reset study-specific display states
+    untrack(() => {
+      // The ROI goes with the study.
+      if (profileSpread === "roi") profileSpread = "line";
+    });
     selectedMapName = null;
     activeMapSource = null;
     activeMap = null;

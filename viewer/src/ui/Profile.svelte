@@ -114,9 +114,11 @@
           x: { time: false },
           y: {
             range: (_u, min, max) => {
-              const top = max + 0.05 * (max - (fromZero ? 0 : min) || Math.abs(max) || 1);
-              const bottom = fromZero ? Math.min(0, min) : min - 0.05 * (max - min || Math.abs(min) || 1);
-              return [bottom, top];
+              // From 0: the range takes in zero and is padded only away from it.
+              const hi = fromZero ? Math.max(0, max) : max;
+              const lo = fromZero ? Math.min(0, min) : min;
+              const pad = 0.05 * (hi - lo || Math.abs(hi) || Math.abs(lo) || 1);
+              return [fromZero && min >= 0 ? 0 : lo - pad, fromZero && max <= 0 ? 0 : hi + pad];
             },
           },
         },

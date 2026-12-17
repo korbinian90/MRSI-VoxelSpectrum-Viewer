@@ -95,7 +95,11 @@ function candidates(grid: Grid, spec: ProfileSpec): Vec3[] | null {
         }
     return out;
   }
-  if (spec.spread === "roi") return spec.members && spec.members.length > 0 ? [...spec.members] : null;
+  if (spec.spread === "roi") {
+    // An ROI read for another grid may hold voxels outside this one.
+    const inside = (spec.members ?? []).filter((v) => v.every((c, a) => c >= 0 && c < grid.dims[a]));
+    return inside.length > 0 ? inside : null;
+  }
   const out: Vec3[] = [];
   for (let z = 0; z < Z; z++) for (let y = 0; y < Y; y++) for (let x = 0; x < X; x++) out.push([x, y, z]);
   return out;
@@ -113,8 +117,8 @@ export function profileOf(map: FieldMap, grid: Grid, spec: ProfileSpec): Profile
   if (!voxelsIn) return null;
   const n = grid.dims[spec.axis];
   const [X, Y] = grid.dims;
-  const sum = new Array<number>(n).fill(0);
-  const sumSq = new Array<number>(n).fill(0);
+  const values = new Array<number>(n).fill(NaN);
+  const m2 = new Array<number>(n).fill(0);
   const counts = new Array<number>(n).fill(0);
   const voxels = Array.from({ length: n }, () => [] as number[]);
   const centre: Vec3 = [0, 0, 0];
@@ -122,16 +126,15 @@ export function profileOf(map: FieldMap, grid: Grid, spec: ProfileSpec): Profile
     for (let a = 0; a < 3; a++) centre[a] += v[a] / voxelsIn.length;
     const value = mapValueAt(map, grid.affine, v);
     if (!Number.isFinite(value) || (spec.fittedOnly && value === 0)) continue;
+    // Welford's running mean and sum of squared deviations.
     const i = v[spec.axis];
-    sum[i] += value;
-    sumSq[i] += value * value;
     counts[i]++;
+    const delta = value - (counts[i] === 1 ? value : values[i]);
+    values[i] = counts[i] === 1 ? value : values[i] + delta / counts[i];
+    m2[i] += delta * (value - values[i]);
     voxels[i].push(v[0] + X * (v[1] + Y * v[2]));
   }
-  const values = sum.map((s, i) => (counts[i] > 0 ? s / counts[i] : NaN));
-  const sd = values.map((m, i) =>
-    counts[i] > 1 ? Math.sqrt(Math.max(0, (sumSq[i] - counts[i] * m * m) / (counts[i] - 1))) : NaN,
-  );
+  const sd = m2.map((s, i) => (counts[i] > 1 ? Math.sqrt(s / (counts[i] - 1)) : NaN));
   // The line and the bands are placed through the crosshair; the slice and the
   // ROI through the centre of the voxels they take, which on an oblique grid
   // puts each slice where those voxels cross it.

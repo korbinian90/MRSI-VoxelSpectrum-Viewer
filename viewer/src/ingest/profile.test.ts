@@ -108,6 +108,23 @@ describe("profileOf", () => {
     expect(fitted.voxels[0]).not.toContain(0);
   });
 
+  it("leaves out ROI voxels outside the grid and keeps the SD of values far from zero", () => {
+    const p = profileOf(MAP, GRID, {
+      axis: 0,
+      spread: "roi",
+      through: null,
+      members: [
+        [3, 0, 0],
+        [9, 0, 0],
+        [0, 7, 1],
+      ],
+    })!;
+    expect(p.counts).toEqual([0, 0, 0, 1]);
+    const big: FieldMap = { ...MAP, hz: Float32Array.from({ length: 24 }, (_, n) => 1e7 + (n % 2)) };
+    const s = profileOf(big, GRID, { axis: 2, spread: "slice", through: null })!;
+    expect(s.sd[0]).toBeCloseTo(Math.sqrt((12 * 0.25) / 11), 6);
+  });
+
   it("needs a crosshair for the line and an ROI for the ROI spread", () => {
     expect(profileOf(MAP, GRID, { axis: 0, spread: "line", through: null })).toBeNull();
     expect(profileOf(MAP, GRID, { axis: 0, spread: "roi", through: [0, 0, 0], members: [] })).toBeNull();
