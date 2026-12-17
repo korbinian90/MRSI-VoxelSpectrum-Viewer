@@ -249,7 +249,7 @@ describe("the cut in the ROI and the profile", () => {
     const kept = keptField(map, c.cut)!;
     expect(lineProfile(kept, grid, [0, 0, 0], 0).values).toEqual([NaN, 5, NaN, 7]);
     expect(lineProfile(map, grid, [0, 0, 0], 0).values).toEqual([0, 5, 6, 7]);
-    expect(roiProfile(kept, grid, members, 0).values).toEqual([NaN, 5, NaN, 7]);
+    expect(roiProfile(kept, grid, members, 0)!.values).toEqual([NaN, 5, NaN, 7]);
   });
 
   it("does not apply a cut made on another grid", () => {

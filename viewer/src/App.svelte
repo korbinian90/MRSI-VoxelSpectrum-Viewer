@@ -20,7 +20,7 @@
     type DropSide,
   } from "./ingest/dropFiles";
   import { loadAnatomical, type AnatomicalVolume } from "./ingest/anatomical";
-  import { applyAffine, type Vec3 } from "./ingest/affine";
+  import { applyAffine, invertAffine4, type Vec3 } from "./ingest/affine";
   import type { ImageGeometry } from "./ingest/halfVoxel";
   import { anatomicalLabel } from "./ingest/anatomicalNames";
   import {
@@ -107,8 +107,8 @@
   import { readRoi } from "./ui/roiSpectrum";
   import RoiControls, { type RoiRegion } from "./ui/RoiControls.svelte";
   import Profile from "./ui/Profile.svelte";
-  import { axisName, type Axis } from "./ingest/profile";
-  import { shownMapFrame, shownMapVolume } from "./ingest/roi";
+  import { gridVoxelAt, profileOf, profilePointVoxel, profileVoxels, type Axis, type Spread } from "./ingest/profile";
+  import { regionNiftiFile, shownMapFrame, shownMapVolume } from "./ingest/roi";
   import { bandShift, pointFrames, readBandImage, readPointImage, startPpm } from "./ui/spectralImage";
   import { downloadBlob } from "./ui/download";
   import { spectralExportName, spectralNifti } from "./ui/spectralExport";
@@ -286,7 +286,7 @@
     } else if (e.key.toUpperCase() === "M" && !e.repeat && !e.shiftKey && mrsiGrid && devMode) {
       const modes = FRAME_MODES.map(([m]) => m).filter((m) => m !== "unrotated" || unrotated);
       frameMode = modes[(modes.indexOf(frameMode) + 1) % modes.length];
-    } else if ("XYZ".includes(e.key.toUpperCase()) && !e.repeat && !e.shiftKey && mrsiGrid && devMode) {
+    } else if ("XYZ".includes(e.key.toUpperCase()) && !e.repeat && !e.shiftKey && mrsiGrid) {
       const axis = "XYZ".indexOf(e.key.toUpperCase()) as Axis;
       profileAxis = profileAxis === axis ? null : axis;
     } else if (e.key.toUpperCase() === "O" && !e.repeat && !e.shiftKey && roiRegion) {
@@ -426,6 +426,18 @@
   const roiShown = $derived(roiAverage && roiRegion !== null && roiRegion.members.length > 0);
   /** The spectra grid axis the map's profile runs along; null hides the profile. */
   let profileAxis = $state<Axis | null>(null);
+  /** The axis the PROFILE button shows the profile along: the one it last ran along. */
+  let profileLastAxis = $state<Axis>(0);
+  $effect(() => {
+    if (profileAxis !== null) profileLastAxis = profileAxis;
+  });
+  /** Which voxels each point of the profile averages, and whether only the fitted voxels count. */
+  let profileSpread = $state<Spread>("line");
+  let profileFittedOnly = $state(true);
+  let profileFromZero = $state(false);
+  /** The point of the profile under the pointer, by its index along the axis. */
+  let profileHover = $state<number | null>(null);
+  let brainView: BrainView | undefined = $state();
 
   /** The fit mask of the masked spectral image, for one mask map, cube and cube geometry. */
   let spectralMask = $state.raw<{ of: string; affine: Float64Array; mask: Uint8Array; inside: number } | null>(null);
@@ -907,6 +919,10 @@
     fitWindowOn = true;
 
     // Reset study-specific display states
+    untrack(() => {
+      // The ROI goes with the study.
+      if (profileSpread === "roi") profileSpread = "line";
+    });
     selectedMapName = null;
     activeMapSource = null;
     activeMap = null;
@@ -1483,7 +1499,6 @@
     bandLog = false;
     spectralAutoScale = true;
     plotDrag = "zoom";
-    profileAxis = null;
     compareChosen = null;
   }
   let devWasOn: boolean | null = null;
@@ -2126,6 +2141,56 @@
   const mapOnScreenKept = $derived(
     mapOnScreenField && screenCut ? (keptField(mapOnScreenField, screenCut.cut) ?? mapOnScreenField) : mapOnScreenField,
   );
+  /** The crosshair voxel on the spectra grid, and the profile through it. */
+  const profileThrough = $derived.by((): Vec3 | null => {
+    const g = mrsiGrid;
+    const inv = g ? invertAffine4(g.affine) : null;
+    return g && inv && lastPick ? gridVoxelAt(g, inv, lastPick.mm) : null;
+  });
+  const profileData = $derived(
+    profileAxis !== null && mrsiGrid && mapOnScreenKept
+      ? profileOf(mapOnScreenKept, mrsiGrid, {
+          axis: profileAxis,
+          spread: profileSpread,
+          through: profileThrough,
+          members: roiRegion?.members ?? null,
+          fittedOnly: profileFittedOnly,
+        })
+      : null,
+  );
+  /** The profile's voxels tinted on the brain: one empty volume per grid, filled in place. */
+  const profileOn = $derived(profileAxis !== null);
+  const profileBandFile = $derived.by(() => {
+    const g = mrsiGrid;
+    if (!g || !profileOn) return null;
+    const empty = new Uint8Array(g.dims[0] * g.dims[1] * g.dims[2]);
+    return {
+      name: `profile ${g.dims.join("x")} ${Array.from(g.affine, (v) => v.toFixed(4)).join(",")}`,
+      niftiFile: regionNiftiFile(g, empty, "profile"),
+      empty,
+    };
+  });
+  const profileBand = $derived(
+    profileBandFile
+      ? {
+          name: profileBandFile.name,
+          niftiFile: profileBandFile.niftiFile,
+          // The slice and the ROI take the voxels the map and the ROI outline show already.
+          data: profileData
+            ? profileVoxels(profileData, mrsiGrid!, profileHover, profileSpread === "slice" || profileSpread === "roi")
+            : profileBandFile.empty,
+        }
+      : null,
+  );
+
+  /** Move the crosshair to a voxel that point `index` of the profile takes. */
+  function pickProfilePoint(index: number): void {
+    const g = mrsiGrid;
+    const p = profileData;
+    const v = g && p ? profilePointVoxel(p, g, index, profileThrough) : null;
+    if (v) brainView?.moveCrosshair(applyAffine(g!.affine, v));
+  }
+
   /** The ROI voxels the cut keeps, the same set while the cut keeps the same voxels. */
   let roiCutLast: { kept: Vec3[]; withData: number } | null = null;
   const roiCut = $derived.by(() => {
@@ -2530,19 +2595,15 @@
         >
           RADIOLOGICAL
         </ToggleButton>
-        {#if mrsiGrid && devMode}
-          <label
-            class="cmap-picker"
-            title="The map on screen along one axis of the spectra grid, through the crosshair or, with the ROI spectrum shown, as the ROI's mean per slice (keys X, Y, Z; the same key again hides it)"
+        {#if mrsiGrid}
+          <ToggleButton
+            active={profileAxis !== null}
+            aria-pressed={profileAxis !== null}
+            onclick={() => (profileAxis = profileAxis === null ? profileLastAxis : null)}
+            title="Profile: the map on screen along one axis of the spectra grid, plotted below the brain, with its voxels marked on the brain (keys X, Y, Z choose the axis; the same key again hides it)"
           >
-            Profile
-            <select bind:value={profileAxis}>
-              <option value={null}>off</option>
-              {#each [0, 1, 2] as const as a}
-                <option value={a}>{axisName(mrsiGrid.affine, a)} ({"XYZ"[a]})</option>
-              {/each}
-            </select>
-          </label>
+            PROFILE
+          </ToggleButton>
         {/if}
         <RoiControls
           bind:this={roiControls}
@@ -2873,6 +2934,9 @@
       ondrop={onRoiDrop}
     >
       <BrainView
+        bind:this={brainView}
+        band={profileBand}
+        dimCrosshair={profileData !== null}
         onLoadError={(message) => (displayError = message)}
         onLoaded={() => (displayError = null)}
         volume={shownBase}
@@ -2940,12 +3004,19 @@
       {#if profileAxis !== null && mrsiGrid}
         {#if mapOnScreenKept}
           <Profile
-            axis={profileAxis}
+            profile={profileData}
             grid={mrsiGrid}
-            map={mapOnScreenKept}
-            crosshairMm={lastPick?.mm ?? null}
-            members={roiShown ? roiRegion!.members : null}
+            mapName={mapOnScreenKept.name}
+            through={profileThrough}
+            bind:axis={() => profileAxis ?? profileLastAxis, (a) => (profileAxis = a)}
+            bind:spread={profileSpread}
+            bind:fittedOnly={profileFittedOnly}
+            bind:fromZero={profileFromZero}
+            roiAvailable={!!roiRegion && roiRegion.members.length > 0}
             theme={lightTheme ? "light" : "dark"}
+            onhover={(i) => (profileHover = i)}
+            onpick={pickProfilePoint}
+            onclose={() => (profileAxis = null)}
           />
         {:else if !mapOnScreen && !spectralOnScreen}
           <p class="info">Profile: choose a map to show along the axis.</p>

@@ -1,5 +1,6 @@
-// A map's values along one axis of the spectra grid: through a voxel, or the
-// mean of each slice across the axis within a region of interest.
+// A map's values along one axis of the spectra grid: through the crosshair
+// voxel, or the mean per slice across the axis of a band around it, of the
+// whole slice or of a region of interest.
 
 import { applyAffine, nearestVoxel, type Vec3 } from "./affine";
 import type { FieldMap } from "./b0Display";
@@ -27,12 +28,34 @@ export function axisName(affine: Float64Array, axis: Axis): string {
   return `${"xyz"[axis]} (${OPPOSITE[toward]}-${toward})`;
 }
 
+/** Which voxels each point of the profile takes: the line through the
+ *  crosshair voxel, a square band of 3 or 5 voxels around it, the whole slice
+ *  across the axis, or the ROI's voxels in that slice. */
+export type Spread = "line" | "band3" | "band5" | "slice" | "roi";
+
+export interface ProfileSpec {
+  axis: Axis;
+  spread: Spread;
+  /** The crosshair voxel; the line and the bands need it. */
+  through: Vec3 | null;
+  /** The ROI voxels, for the spread "roi". */
+  members?: readonly Vec3[] | null;
+  /** Leave out the voxels where the map is zero: outside the fitted voxels. */
+  fittedOnly?: boolean;
+}
+
 export interface Profile {
   axis: Axis;
   /** Voxel centres along the axis, in mm towards the axis' world direction. */
   positions: number[];
-  /** The map's values; NaN where it has none. */
+  /** The mean of the voxels taken in each slice; NaN where none has a value. */
   values: number[];
+  /** Their sample SD; NaN below two voxels. */
+  sd: number[];
+  /** How many voxels each point takes. */
+  counts: number[];
+  /** Those voxels, as indices into the grid (x fastest). */
+  voxels: number[][];
 }
 
 function positionsAlong(grid: Grid, axis: Axis, through: Vec3): number[] {
@@ -50,47 +73,139 @@ export function gridVoxelAt(grid: Grid, inv: Float64Array, mm: readonly number[]
   return nearestVoxel(applyAffine(inv, mm), grid.dims);
 }
 
-/** The map along `axis` through grid voxel `through`. */
-export function lineProfile(map: FieldMap, grid: Grid, through: Vec3, axis: Axis): Profile {
-  const values = Array.from({ length: grid.dims[axis] }, (_, i) => {
-    const v: Vec3 = [...through];
-    v[axis] = i;
-    return mapValueAt(map, grid.affine, v);
-  });
-  return { axis, positions: positionsAlong(grid, axis, through), values };
+const HALF_WIDTH: Partial<Record<Spread, number>> = { line: 0, band3: 1, band5: 2 };
+
+/** The voxels a spread takes, before their values are read; null when it needs a crosshair or ROI it lacks. */
+function candidates(grid: Grid, spec: ProfileSpec): Vec3[] | null {
+  const [X, Y, Z] = grid.dims;
+  const half = HALF_WIDTH[spec.spread];
+  if (half !== undefined) {
+    const t = spec.through;
+    if (!t) return null;
+    const out: Vec3[] = [];
+    const [a, b] = ([0, 1, 2] as Axis[]).filter((d) => d !== spec.axis);
+    for (let i = 0; i < grid.dims[spec.axis]; i++)
+      for (let da = -half; da <= half; da++)
+        for (let db = -half; db <= half; db++) {
+          const v: Vec3 = [...t];
+          v[spec.axis] = i;
+          v[a] += da;
+          v[b] += db;
+          if (v[a] >= 0 && v[a] < grid.dims[a] && v[b] >= 0 && v[b] < grid.dims[b]) out.push(v);
+        }
+    return out;
+  }
+  if (spec.spread === "roi") {
+    // An ROI read for another grid may hold voxels outside this one.
+    const inside = (spec.members ?? []).filter((v) => v.every((c, a) => c >= 0 && c < grid.dims[a]));
+    return inside.length > 0 ? inside : null;
+  }
+  const out: Vec3[] = [];
+  for (let z = 0; z < Z; z++) for (let y = 0; y < Y; y++) for (let x = 0; x < X; x++) out.push([x, y, z]);
+  return out;
 }
 
 /**
- * The mean of the map over the ROI voxels `members` in each slice across
- * `axis`; NaN for a slice without a member that has a value. Positions are
- * taken through the ROI's centre voxel, which for an oblique grid places
- * each slice where the ROI crosses it.
+ * The map along `spec.axis`: per slice across the axis, the mean and SD of
+ * the map over the voxels the spread takes there. Voxels without a value
+ * (outside the map, or hidden by the QC thresholds) are left out, and with
+ * `fittedOnly` those where the map is zero. Null when the spread needs a
+ * crosshair or an ROI that is not there.
  */
-export function roiProfile(map: FieldMap, grid: Grid, members: Vec3[], axis: Axis): Profile {
-  const n = grid.dims[axis];
-  const sum = new Array<number>(n).fill(0);
-  const count = new Array<number>(n).fill(0);
+export function profileOf(map: FieldMap, grid: Grid, spec: ProfileSpec): Profile | null {
+  const voxelsIn = candidates(grid, spec);
+  if (!voxelsIn) return null;
+  const n = grid.dims[spec.axis];
+  const [X, Y] = grid.dims;
+  const values = new Array<number>(n).fill(NaN);
+  const m2 = new Array<number>(n).fill(0);
+  const counts = new Array<number>(n).fill(0);
+  const voxels = Array.from({ length: n }, () => [] as number[]);
   const centre: Vec3 = [0, 0, 0];
-  for (const v of members) {
-    for (let a = 0; a < 3; a++) centre[a] += v[a] / members.length;
+  for (const v of voxelsIn) {
+    for (let a = 0; a < 3; a++) centre[a] += v[a] / voxelsIn.length;
     const value = mapValueAt(map, grid.affine, v);
-    if (!Number.isFinite(value)) continue;
-    sum[v[axis]] += value;
-    count[v[axis]]++;
+    if (!Number.isFinite(value) || (spec.fittedOnly && value === 0)) continue;
+    // Welford's running mean and sum of squared deviations.
+    const i = v[spec.axis];
+    counts[i]++;
+    const delta = value - (counts[i] === 1 ? value : values[i]);
+    values[i] = counts[i] === 1 ? value : values[i] + delta / counts[i];
+    m2[i] += delta * (value - values[i]);
+    voxels[i].push(v[0] + X * (v[1] + Y * v[2]));
   }
-  return {
-    axis,
-    positions: positionsAlong(grid, axis, centre),
-    values: sum.map((s, i) => (count[i] > 0 ? s / count[i] : NaN)),
-  };
+  const sd = m2.map((s, i) => (counts[i] > 1 ? Math.sqrt(s / (counts[i] - 1)) : NaN));
+  // The line and the bands are placed through the crosshair; the slice and the
+  // ROI through the centre of the voxels they take, which on an oblique grid
+  // puts each slice where those voxels cross it.
+  const ref = HALF_WIDTH[spec.spread] !== undefined ? spec.through! : centre;
+  return { axis: spec.axis, positions: positionsAlong(grid, spec.axis, ref), values, sd, counts, voxels };
 }
 
-/** The profile as CSV: index along the axis, position in mm and value; empty where there is none. */
+/** The map along `axis` through grid voxel `through`. */
+export function lineProfile(map: FieldMap, grid: Grid, through: Vec3, axis: Axis): Profile {
+  return profileOf(map, grid, { axis, spread: "line", through })!;
+}
+
+/** The mean of the map over the ROI voxels `members` in each slice across `axis`; null when none lies on the grid. */
+export function roiProfile(map: FieldMap, grid: Grid, members: Vec3[], axis: Axis): Profile | null {
+  return profileOf(map, grid, { axis, spread: "roi", through: null, members });
+}
+
+/**
+ * The voxel to put the crosshair on for point `index`: the crosshair voxel
+ * moved along the axis when the point takes it (always for the line and the
+ * bands), else the voxel of the point nearest to it across the axis, or the
+ * point's first voxel without a crosshair. Null for a point without voxels.
+ */
+export function profilePointVoxel(profile: Profile, grid: Grid, index: number, through: Vec3 | null): Vec3 | null {
+  const [X, Y] = grid.dims;
+  const at = (k: number): Vec3 => [k % X, Math.floor(k / X) % Y, Math.floor(k / (X * Y))];
+  const list = profile.voxels[index] ?? [];
+  if (list.length === 0) return null;
+  if (!through) return at(list[0]);
+  const want: Vec3 = [...through];
+  want[profile.axis] = index;
+  const wantK = want[0] + X * (want[1] + Y * want[2]);
+  if (list.includes(wantK)) return want;
+  // Nearest in mm: the voxels of a grid are rarely cubes.
+  const wantMm = applyAffine(grid.affine, want);
+  let best = at(list[0]);
+  let bestD = Infinity;
+  for (const k of list) {
+    const v = at(k);
+    const mm = applyAffine(grid.affine, v);
+    const d = (mm[0] - wantMm[0]) ** 2 + (mm[1] - wantMm[1]) ** 2 + (mm[2] - wantMm[2]) ** 2;
+    if (d < bestD) [best, bestD] = [v, d];
+  }
+  return best;
+}
+
+/**
+ * The voxels of the profile as a 0/1/2 volume on the grid (x fastest): 2 for
+ * those of point `highlight`, 1 for the others it takes, or with `onlyHighlight`
+ * none of the others (a whole-slice profile takes every voxel the map shows).
+ */
+export function profileVoxels(
+  profile: Profile,
+  grid: Grid,
+  highlight: number | null = null,
+  onlyHighlight = false,
+): Uint8Array {
+  const out = new Uint8Array(grid.dims[0] * grid.dims[1] * grid.dims[2]);
+  profile.voxels.forEach((list, i) => {
+    if (onlyHighlight && i !== highlight) return;
+    for (const k of list) out[k] = i === highlight ? 2 : 1;
+  });
+  return out;
+}
+
+/** The profile as CSV: index along the axis, position in mm, mean, SD and voxel count; empty where there is none. */
 export function profileCsv(profile: Profile, positionLabel: string, valueLabel: string): string {
   const quote = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const rows = profile.positions.map((p, i) => {
-    const v = profile.values[i];
-    return [i, p.toFixed(3), Number.isFinite(v) ? v.toPrecision(6) : ""].join(",");
-  });
-  return [["index", quote(positionLabel), quote(valueLabel)].join(","), ...rows].join("\n") + "\n";
+  const num = (v: number) => (Number.isFinite(v) ? v.toPrecision(6) : "");
+  const rows = profile.positions.map((p, i) =>
+    [i, p.toFixed(3), num(profile.values[i]), num(profile.sd[i]), profile.counts[i]].join(","),
+  );
+  return [["index", quote(positionLabel), quote(valueLabel), "sd", "voxels"].join(","), ...rows].join("\n") + "\n";
 }
