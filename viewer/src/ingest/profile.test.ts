@@ -141,6 +141,13 @@ describe("profileOf", () => {
     expect(profilePointVoxel(p, GRID, 0, [1, 0, 0])).toBeNull();
     const line = lineProfile(MAP, GRID, [0, 2, 1], 0);
     expect(profilePointVoxel(line, GRID, 3, [0, 2, 1])).toEqual([3, 2, 1]);
+    // Along z from (0, 0, .): one voxel off in y is 3 mm, one off in x only 2 mm.
+    const two: Vec3[] = [
+      [0, 1, 1],
+      [1, 0, 1],
+    ];
+    const q = profileOf(MAP, GRID, { axis: 2, spread: "roi", through: null, members: two })!;
+    expect(profilePointVoxel(q, GRID, 1, [0, 0, 0])).toEqual([1, 0, 1]);
   });
 
   it("needs a crosshair for the line and an ROI for the ROI spread", () => {

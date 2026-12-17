@@ -140,6 +140,9 @@
   let loadedBandKey: string | null = null;
   /** The band's layer in the volumes on screen; -1 without one. */
   let loadedBandIndex = -1;
+  /** The overlay file and display the parent last got a range for. */
+  let reportedOverlayFile: unknown = null;
+  let reportedDisplayKey = "";
   /** Loads handed to NiiVue and not yet settled. */
   let loadsInFlight = 0;
   // Only the band's identity reloads the volumes; its data is written in place.
@@ -454,6 +457,7 @@
 
     const anatomicalKey = volume?.name ?? null;
     const overlayKey = overlay?.name ?? null;
+    const overlayFile = overlay?.niftiFile ?? null;
     const roiKey = roi?.name ?? null;
     const bandKey = bandName && bandColormap ? bandName : null;
 
@@ -546,9 +550,6 @@
           // Loads end in the order they started; this guards the bookkeeping.
           if (request < shownLoad) return;
           shownLoad = request;
-          // The same overlay loaded again with another layer beside it (ROI, profile)
-          // keeps the parent's window: its range is not reported as a new map's.
-          const sameOverlay = overlayKey !== null && overlayKey === loadedOverlayKey && dk === loadedDisplayKey;
           loadedAnatomicalKey = anatomicalKey;
           loadedOverlayKey = overlayKey;
           loadedRoiKey = roiKey;
@@ -597,13 +598,18 @@
             onOverlayValue?.(null, null);
           }
           if (overlayKey === null) return;
+          // The overlay the parent has a range for, loaded again with another layer
+          // beside it (ROI, profile), keeps the parent's window.
+          const sameOverlay = overlayFile === reportedOverlayFile && dk === reportedDisplayKey;
           await reportOverlayRange(!sameOverlay);
+          if (!sameOverlay && request === shownLoad) {
+            reportedOverlayFile = overlayFile;
+            reportedDisplayKey = dk;
+          }
           if (request === shownLoad) await applyWindow();
         })
         .catch((err: unknown) => {
           console.error("loadVolumes failed:", err);
-          // The scene of the last load stays: a band change skipped meanwhile is written now.
-          void showBand();
           // A request that was left or overtaken says nothing about the image asked for now.
           if (request < shownLoad) return;
           if (

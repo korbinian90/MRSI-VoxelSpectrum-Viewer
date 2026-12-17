@@ -168,11 +168,14 @@ export function profilePointVoxel(profile: Profile, grid: Grid, index: number, t
   want[profile.axis] = index;
   const wantK = want[0] + X * (want[1] + Y * want[2]);
   if (list.includes(wantK)) return want;
+  // Nearest in mm: the voxels of a grid are rarely cubes.
+  const wantMm = applyAffine(grid.affine, want);
   let best = at(list[0]);
   let bestD = Infinity;
   for (const k of list) {
     const v = at(k);
-    const d = (v[0] - want[0]) ** 2 + (v[1] - want[1]) ** 2 + (v[2] - want[2]) ** 2;
+    const mm = applyAffine(grid.affine, v);
+    const d = (mm[0] - wantMm[0]) ** 2 + (mm[1] - wantMm[1]) ** 2 + (mm[2] - wantMm[2]) ** 2;
     if (d < bestD) [best, bestD] = [v, d];
   }
   return best;
