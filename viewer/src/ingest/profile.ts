@@ -1,8 +1,8 @@
 // A map's values along one axis of the spectra grid: through the crosshair
 // voxel, or the mean per slice across the axis of a band around it, of the
-// whole slice or of a region of interest.
+// whole slice or of a region of interest; or along a line drawn on the brain.
 
-import { applyAffine, nearestVoxel, type Vec3 } from "./affine";
+import { applyAffine, invertAffine4, nearestVoxel, type Vec3 } from "./affine";
 import type { FieldMap } from "./b0Display";
 import type { Grid } from "./mrsiFrame";
 import { mapValueAt } from "./roi";
@@ -45,8 +45,10 @@ export interface ProfileSpec {
 }
 
 export interface Profile {
-  axis: Axis;
-  /** Voxel centres along the axis, in mm towards the axis' world direction. */
+  /** The grid axis it runs along; null for a line drawn on the brain. */
+  axis: Axis | null;
+  /** Voxel centres along the axis, in mm towards the axis' world direction;
+   *  along a drawn line, their distance from its start. */
   positions: number[];
   /** The mean of the voxels taken in each slice; NaN where none has a value. */
   values: number[];
@@ -163,7 +165,7 @@ export function profilePointVoxel(profile: Profile, grid: Grid, index: number, t
   const at = (k: number): Vec3 => [k % X, Math.floor(k / X) % Y, Math.floor(k / (X * Y))];
   const list = profile.voxels[index] ?? [];
   if (list.length === 0) return null;
-  if (!through) return at(list[0]);
+  if (!through || profile.axis === null) return at(list[0]);
   const want: Vec3 = [...through];
   want[profile.axis] = index;
   const wantK = want[0] + X * (want[1] + Y * want[2]);
@@ -179,6 +181,58 @@ export function profilePointVoxel(profile: Profile, grid: Grid, index: number, t
     if (d < bestD) [best, bestD] = [v, d];
   }
   return best;
+}
+
+/**
+ * The map along the line from world point `start` to `end` (RAS mm): one
+ * point per grid voxel the line passes through, at the distance of the voxel
+ * centre from `start` measured along the line. Voxels without a value, and
+ * with `fittedOnly` those where the map is zero, stay as gaps. Null for a line
+ * of no length or one that misses the grid.
+ */
+export function segmentProfile(
+  map: FieldMap,
+  grid: Grid,
+  start: readonly number[],
+  end: readonly number[],
+  fittedOnly = false,
+): Profile | null {
+  const inv = invertAffine4(grid.affine);
+  const d = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
+  const length = Math.hypot(d[0], d[1], d[2]);
+  if (!inv || !(length > 0)) return null;
+  const unit = d.map((c) => c / length);
+  // Steps of a quarter of the smallest voxel edge do not skip a voxel the line crosses.
+  const edge = Math.min(
+    ...([0, 1, 2] as Axis[]).map((a) => Math.hypot(grid.affine[a], grid.affine[4 + a], grid.affine[8 + a])),
+  );
+  const steps = Math.ceil(length / (edge / 4));
+  const [X, Y] = grid.dims;
+  const seen = new Set<number>();
+  const found: { k: number; at: number; value: number }[] = [];
+  for (let s = 0; s <= steps; s++) {
+    const t = (length * s) / steps;
+    const v = gridVoxelAt(grid, inv, [start[0] + t * unit[0], start[1] + t * unit[1], start[2] + t * unit[2]]);
+    if (!v) continue;
+    const k = v[0] + X * (v[1] + Y * v[2]);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const c = applyAffine(grid.affine, v);
+    const at = (c[0] - start[0]) * unit[0] + (c[1] - start[1]) * unit[1] + (c[2] - start[2]) * unit[2];
+    const value = mapValueAt(map, grid.affine, v);
+    found.push({ k, at, value: Number.isFinite(value) && !(fittedOnly && value === 0) ? value : NaN });
+  }
+  if (found.length === 0) return null;
+  found.sort((a, b) => a.at - b.at);
+  const ok = (f: { value: number }) => Number.isFinite(f.value);
+  return {
+    axis: null,
+    positions: found.map((f) => f.at),
+    values: found.map((f) => f.value),
+    sd: found.map(() => NaN),
+    counts: found.map((f) => (ok(f) ? 1 : 0)),
+    voxels: found.map((f) => (ok(f) ? [f.k] : [])),
+  };
 }
 
 /**

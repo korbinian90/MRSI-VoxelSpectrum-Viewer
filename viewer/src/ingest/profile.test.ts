@@ -13,6 +13,7 @@ import {
   profilePointVoxel,
   profileVoxels,
   roiProfile,
+  segmentProfile,
 } from "./profile";
 
 /** 4 x 3 x 2 voxels of 2 x 3 x 5 mm, x running towards the left. */
@@ -31,6 +32,38 @@ const MAP: FieldMap = {
   }),
   rasMmToVoxel: invertAffine4(GRID.affine),
 };
+
+describe("segmentProfile", () => {
+  it("takes each voxel the drawn line crosses once, by its distance along the line", () => {
+    // Voxel (x, y, z) sits at (10 - 2x, 3y - 3, 5z + 20) mm.
+    const along = segmentProfile(MAP, GRID, [10, 0, 20], [4, 0, 20])!;
+    expect(along.axis).toBeNull();
+    expect(along.positions).toEqual([0, 2, 4, 6]);
+    expect(along.values).toEqual([10, NaN, 210, 310]);
+    expect(along.counts).toEqual([1, 0, 1, 1]);
+    expect(along.voxels).toEqual([[4], [], [6], [7]]);
+    // Diagonal in y and z, drawn backwards: points still run from the start.
+    const diag = segmentProfile(MAP, GRID, [10, 3, 25], [10, -3, 20])!;
+    expect(diag.values[0]).toBe(21);
+    expect(diag.values[diag.values.length - 1]).toBe(0);
+    expect(diag.positions).toEqual([...diag.positions].sort((a, b) => a - b));
+    // The point of a voxel is where its centre projects onto the line.
+    expect(diag.positions[0]).toBeCloseTo(0);
+    expect(diag.positions[diag.positions.length - 1]).toBeCloseTo(Math.hypot(6, 5));
+  });
+
+  it("leaves zeros out with fittedOnly, and is null off the grid or without length", () => {
+    const zeroed: FieldMap = { ...MAP, hz: MAP.hz.map((v, n) => (n === 6 ? 0 : v)) };
+    expect(segmentProfile(zeroed, GRID, [10, 0, 20], [4, 0, 20], true)!.values).toEqual([10, NaN, NaN, 310]);
+    expect(segmentProfile(MAP, GRID, [100, 0, 20], [90, 0, 20])).toBeNull();
+    expect(segmentProfile(MAP, GRID, [10, 0, 20], [10, 0, 20])).toBeNull();
+  });
+
+  it("puts the crosshair on the voxel of a clicked point", () => {
+    const along = segmentProfile(MAP, GRID, [10, 0, 20], [4, 0, 20])!;
+    expect(profilePointVoxel(along, GRID, 2, [0, 0, 0])).toEqual([2, 1, 0]);
+  });
+});
 
 describe("axisDirection", () => {
   it("names the world direction each grid axis runs towards", () => {

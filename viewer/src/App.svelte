@@ -107,7 +107,15 @@
   import { readRoi } from "./ui/roiSpectrum";
   import RoiControls, { type RoiRegion } from "./ui/RoiControls.svelte";
   import Profile from "./ui/Profile.svelte";
-  import { gridVoxelAt, profileOf, profilePointVoxel, profileVoxels, type Axis, type Spread } from "./ingest/profile";
+  import {
+    gridVoxelAt,
+    profileOf,
+    profilePointVoxel,
+    profileVoxels,
+    segmentProfile,
+    type Axis,
+    type Spread,
+  } from "./ingest/profile";
   import { regionNiftiFile, shownMapFrame, shownMapVolume } from "./ingest/roi";
   import { bandShift, pointFrames, readBandImage, readPointImage, startPpm } from "./ui/spectralImage";
   import { downloadBlob } from "./ui/download";
@@ -433,6 +441,9 @@
   });
   /** Which voxels each point of the profile averages, and whether only the fitted voxels count. */
   let profileSpread = $state<Spread>("line");
+  /** Along a line drawn on the brain, and that line in world mm. */
+  let profileFree = $state(false);
+  let profileSegment = $state<{ start: Vec3; end: Vec3 } | null>(null);
   let profileFittedOnly = $state(true);
   let profileFromZero = $state(false);
   /** The point of the profile under the pointer, by its index along the axis. */
@@ -922,6 +933,7 @@
     untrack(() => {
       // The ROI goes with the study.
       if (profileSpread === "roi") profileSpread = "line";
+      profileSegment = null;
     });
     selectedMapName = null;
     activeMapSource = null;
@@ -2149,13 +2161,17 @@
   });
   const profileData = $derived(
     profileAxis !== null && mrsiGrid && mapOnScreenKept
-      ? profileOf(mapOnScreenKept, mrsiGrid, {
-          axis: profileAxis,
-          spread: profileSpread,
-          through: profileThrough,
-          members: roiRegion?.members ?? null,
-          fittedOnly: profileFittedOnly,
-        })
+      ? profileFree
+        ? profileSegment
+          ? segmentProfile(mapOnScreenKept, mrsiGrid, profileSegment.start, profileSegment.end, profileFittedOnly)
+          : null
+        : profileOf(mapOnScreenKept, mrsiGrid, {
+            axis: profileAxis,
+            spread: profileSpread,
+            through: profileThrough,
+            members: roiRegion?.members ?? null,
+            fittedOnly: profileFittedOnly,
+          })
       : null,
   );
   /** The profile's voxels tinted on the brain: one empty volume per grid, filled in place. */
@@ -2177,7 +2193,12 @@
           niftiFile: profileBandFile.niftiFile,
           // The slice and the ROI take the voxels the map and the ROI outline show already.
           data: profileData
-            ? profileVoxels(profileData, mrsiGrid!, profileHover, profileSpread === "slice" || profileSpread === "roi")
+            ? profileVoxels(
+                profileData,
+                mrsiGrid!,
+                profileHover,
+                !profileFree && (profileSpread === "slice" || profileSpread === "roi"),
+              )
             : profileBandFile.empty,
         }
       : null,
@@ -2937,6 +2958,8 @@
         bind:this={brainView}
         band={profileBand}
         dimCrosshair={profileData !== null}
+        lineDraw={profileAxis !== null && profileFree}
+        onLineDrawn={(start, end) => (profileSegment = { start, end })}
         onLoadError={(message) => (displayError = message)}
         onLoaded={() => (displayError = null)}
         volume={shownBase}
@@ -3009,6 +3032,7 @@
             mapName={mapOnScreenKept.name}
             through={profileThrough}
             bind:axis={() => profileAxis ?? profileLastAxis, (a) => (profileAxis = a)}
+            bind:free={profileFree}
             bind:spread={profileSpread}
             bind:fittedOnly={profileFittedOnly}
             bind:fromZero={profileFromZero}

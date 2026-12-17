@@ -1,6 +1,6 @@
 <script lang="ts">
   // The profile panel under the brain view: its settings, the plot of the map
-  // along one axis of the spectra grid, and the CSV. Hovering a point marks
+  // along one axis of the spectra grid or a line drawn on the brain, and the CSV. Hovering a point marks
   // its voxels on the brain, clicking it moves the crosshair there.
   import { onMount } from "svelte";
   import uPlot from "uplot";
@@ -19,6 +19,7 @@
     mapName,
     through,
     axis = $bindable(),
+    free = $bindable(false),
     spread = $bindable(),
     fittedOnly = $bindable(),
     fromZero = $bindable(),
@@ -35,6 +36,8 @@
     /** The crosshair voxel on the grid; null before a pick. */
     through: Vec3 | null;
     axis: Axis;
+    /** Along a line drawn on the brain instead of a grid axis. */
+    free?: boolean;
     spread: Spread;
     fittedOnly: boolean;
     fromZero: boolean;
@@ -60,10 +63,16 @@
   let container: HTMLDivElement;
   let plot: uPlot | null = null;
 
-  const averaged = $derived(spread !== "line");
-  const name = $derived(axisName(grid.affine, axis));
-  const xLabel = $derived(`${name}, mm`);
+  const averaged = $derived(!free && spread !== "line");
+  const name = $derived(free ? "the drawn line" : axisName(grid.affine, axis));
+  const xLabel = $derived(free ? "distance along the line, mm" : `${name}, mm`);
   const where = $derived.by(() => {
+    if (free) {
+      const p = profile;
+      return p
+        ? `${(p.positions[p.positions.length - 1] - p.positions[0]).toFixed(0)} mm of voxels`
+        : "drag a line on the brain";
+    }
     const at = through ? `voxel (${through.join(", ")})` : null;
     switch (spread) {
       case "line":
@@ -102,7 +111,7 @@
     const few = order.map((i) => (averaged && p.counts[i] < FEW ? val(i) : null));
     const sdHi = order.map((i) => (Number.isFinite(p.sd[i]) ? p.values[i] + p.sd[i] : null));
     const sdLo = order.map((i) => (Number.isFinite(p.sd[i]) ? p.values[i] - p.sd[i] : null));
-    const mark = spread !== "slice" && spread !== "roi" && through ? p.positions[through[axis]] : null;
+    const mark = !free && spread !== "slice" && spread !== "roi" && through ? p.positions[through[axis]] : null;
     const faint = `${stroke}66`;
     plot = new uPlot(
       {
@@ -210,7 +219,7 @@
     const at = spread === "slice" || spread === "roi" ? spread : through ? `x${through.join("_")}_${spread}` : "";
     downloadBlob(
       profileCsv(profile, xLabel, mapName),
-      `profile_${mapName}_${"xyz"[axis]}_${at}.csv`.replace(/[^\w.+-]+/g, "_"),
+      (free ? `profile_${mapName}_line.csv` : `profile_${mapName}_${"xyz"[axis]}_${at}.csv`).replace(/[^\w.+-]+/g, "_"),
       "text/csv",
     );
   }
@@ -232,17 +241,26 @@
   <div class="settings">
     <label title="The axis of the spectra grid the profile runs along (keys X, Y, Z)">
       Along
-      <select bind:value={axis}>
+      <select
+        bind:value={
+          () => (free ? "free" : axis),
+          (v: Axis | "free") => {
+            free = v === "free";
+            if (v !== "free") axis = v;
+          }
+        }
+      >
         {#each [0, 1, 2] as const as a}
           <option value={a}>{axisName(grid.affine, a)}</option>
         {/each}
+        <option value="free">a line drawn on the brain</option>
       </select>
     </label>
     <label
       title="Which voxels each point averages: the line through the crosshair, a square band around it, the whole slice across the axis, or the ROI's voxels in that slice. The voxels taken are marked on the brain."
     >
       Average
-      <select bind:value={spread}>
+      <select bind:value={spread} disabled={free}>
         {#each SPREADS as [value, label]}
           <option {value} disabled={value === "roi" && !roiAvailable}>{label}</option>
         {/each}
@@ -278,7 +296,11 @@
   <div bind:this={container} class="plot" onclick={onClick}></div>
   {#if !profile}
     <p class="empty">
-      {spread === "roi" ? "Load an ROI to average along it." : "Click a voxel on the brain to place the profile."}
+      {free
+        ? "Drag a line on the brain; a click still picks a voxel."
+        : spread === "roi"
+          ? "Load an ROI to average along it."
+          : "Click a voxel on the brain to place the profile."}
     </p>
   {/if}
 </div>

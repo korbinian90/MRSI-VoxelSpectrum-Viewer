@@ -13,7 +13,7 @@
   // WebGL2 backend chosen explicitly for compatibility with
   // browsers without WebGPU.
   import { onMount } from "svelte";
-  import NiiVueGPU, { SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue/webgl2";
+  import NiiVueGPU, { DRAG_MODE, SHOW_RENDER, SLICE_TYPE } from "@niivue/niivue/webgl2";
   import type { NVExtensionContext } from "@niivue/niivue";
   import type { AnatomicalVolume } from "../ingest/anatomical";
   import type { MetaboliteMap } from "../ingest/map";
@@ -46,6 +46,8 @@
     roi = null,
     band = null,
     dimCrosshair = false,
+    lineDraw = false,
+    onLineDrawn,
     /** NiiVue colormap for the overlay. Empty string = the default map colormap. */
     colormap = "",
     /** When true, NiiVue interpolates trilinearly (smooth). When false (our
@@ -87,6 +89,10 @@
     band?: { name: string; niftiFile: File; data: Uint8Array } | null;
     /** Draw the crosshair faint, for a highlight that should stand out. */
     dimCrosshair?: boolean;
+    /** A left drag draws a line (NiiVue's measurement); a click still picks. */
+    lineDraw?: boolean;
+    /** The line drawn, from start to end in world RAS mm. */
+    onLineDrawn?: (start: [number, number, number], end: [number, number, number]) => void;
     colormap?: string;
     smooth?: boolean;
     radiological?: boolean;
@@ -238,11 +244,28 @@
       });
     };
 
+    const onDragRelease = (event: CustomEvent<{ mmStart: number[]; mmEnd: number[]; mmLength: number }>) => {
+      const d = event.detail;
+      if (!lineDraw || !d?.mmStart || !d?.mmEnd) return;
+      const toWorld = (p: number[]): [number, number, number] =>
+        shownToWorld ? applyAffine(shownToWorld, p) : [p[0], p[1], p[2]];
+      // A click without a drag picks the voxel, as it does outside line drawing.
+      if (!(d.mmLength > 0.5)) {
+        moveCrosshair(toWorld(d.mmEnd));
+        return;
+      }
+      // Only the newest line stays drawn.
+      const old = view.annotations.slice(0, -1).map((a) => a.id);
+      if (old.length > 0) view.removeAnnotations(old, false);
+      onLineDrawn?.(toWorld(d.mmStart), toWorld(d.mmEnd));
+    };
+
     const attach = guardAttach(
       view.attachToCanvas(el),
       () => {
         ctx = view.createExtensionContext();
         view.addEventListener("locationChange", onLocationChange);
+        view.addEventListener("dragRelease", onDragRelease);
         try {
           roiColormap = view.addColormap("roi_outline", {
             R: [0, 255],
@@ -283,6 +306,7 @@
       // WebGL contexts, and a second view comes and goes.
       attach.dispose(() => {
         view.removeEventListener("locationChange", onLocationChange);
+        view.removeEventListener("dragRelease", onDragRelease);
         ctx?.dispose();
         ctx = null;
         view.destroy();
@@ -357,6 +381,13 @@
     void band?.data;
     if (!nv || !ready) return;
     void showBand();
+  });
+
+  $effect(() => {
+    const draw = lineDraw;
+    if (!nv || !ready) return;
+    nv.primaryDragMode = draw ? DRAG_MODE.measurement : DRAG_MODE.crosshair;
+    if (!draw && nv.annotations.length > 0) nv.clearAnnotations();
   });
 
   $effect(() => {
