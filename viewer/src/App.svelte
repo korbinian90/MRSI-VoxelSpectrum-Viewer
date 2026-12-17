@@ -2866,7 +2866,12 @@
 
   <section class="layout" class:comparing={compareSource !== null}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="panel" ondragover={(e) => e.preventDefault()} ondrop={onRoiDrop}>
+    <div
+      class="panel"
+      class:with-profile={profileAxis !== null && mrsiGrid !== null}
+      ondragover={(e) => e.preventDefault()}
+      ondrop={onRoiDrop}
+    >
       <BrainView
         onLoadError={(message) => (displayError = message)}
         onLoaded={() => (displayError = null)}
@@ -3372,5 +3377,12 @@
     height: 520px;
     overflow: hidden;
     position: relative;
+  }
+  /* The profile sits below the brain view, which keeps its height. */
+  .panel.with-profile {
+    height: auto;
+  }
+  .panel.with-profile :global(.brain) {
+    height: 520px;
   }
 </style>
