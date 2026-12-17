@@ -9,6 +9,7 @@ import {
   type ClassifiedFile,
 } from "./classify";
 import { seriesNameOf } from "./variants";
+import { archiveFile, tarGzBytes, zipBytes } from "./archiveFixture";
 import { ascii, bytes, el, elLong, fileFromBytes, part10, sq1, sqItem } from "./dicomFixture";
 
 /** A Part1 / LCModel study folder, as Part1 writes it. */
@@ -207,6 +208,47 @@ describe("classify (Part1 / LCModel layout)", () => {
     expect(pkgs[0].name).toBe("chain");
   });
 
+  it("takes an archive for its .coord entries and names one it cannot read", async () => {
+    const coord = { path: "NoName_x01_y01_z01.coord", data: "c" };
+    const files = [
+      archiveFile(zipBytes([coord]), "cohort/run/spectra/CoordFiles.zip"),
+      archiveFile(zipBytes([{ path: "notes.txt", data: "n" }]), "cohort/run/other.zip"),
+      archiveFile(tarGzBytes([coord]), "cohort/run/UsedSourcecode_Part1.tar.gz"),
+      archiveFile(new Uint8Array(40), "cohort/run/broken.tgz"),
+      makeFile("Parameters.mat", "cohort/run/Parameters.mat"),
+    ];
+    const res = await classify(files);
+    expect(res.map((r) => r.category)).toEqual(["lcmodel-archive", "ignored", "ignored", "ignored", "lcmodel-params"]);
+    expect(res[0].coordArchive).toEqual({
+      coords: 1,
+      paths: ["cohort/run/spectra/CoordFiles/NoName_x01_y01_z01.coord"],
+    });
+    const study = group(res);
+    expect(study.lcmodelArchives.map((cf) => cf.file.name)).toEqual(["CoordFiles.zip"]);
+    expect(study.ignored).toBe(2);
+    expect(study.unreadable).toEqual([expect.stringMatching(/^broken\.tgz: /)]);
+    expect(groupFilesByStudy(res).map((p) => p.name)).toEqual(["run"]);
+  });
+
+  it("keeps coords that an archive puts below spectra/ in the run's study", async () => {
+    const zip = zipBytes([{ path: "CoordFiles/NoName_x01_y01_z01.coord", data: "c" }]);
+    const res = await classify([
+      archiveFile(zip, "run/spectra/coords.zip"),
+      makeFile("Parameters.mat", "run/Parameters.mat"),
+      makeFile("csi_template.nii", "run/maps/csi_template.nii"),
+    ]);
+    expect(groupFilesByStudy(res).map((p) => p.name)).toEqual(["run"]);
+  });
+
+  it("puts a zipped run folder in the study of the run it holds", async () => {
+    const zip = zipBytes([{ path: "run/spectra/CoordFiles/NoName_x01_y01_z01.coord", data: "c" }]);
+    const res = await classify([
+      archiveFile(zip, "cohort/run.zip"),
+      makeFile("Parameters.mat", "cohort/run/Parameters.mat"),
+    ]);
+    expect(groupFilesByStudy(res).map((p) => p.name)).toEqual(["run"]);
+  });
+
   it("keeps Part2's folders under maps/ in the run's study", async () => {
     const paths = [
       "run/maps/Orig/NAA_amp_map.mnc",
@@ -276,6 +318,17 @@ describe("classify (Part1 / LCModel layout)", () => {
     const pkgs = groupFilesByStudy(files);
     expect(pkgs.map((p) => p.name).sort()).toEqual(["a", "b"]);
     for (const p of pkgs) expect(p.files.length).toBe(2);
+  });
+
+  it("keeps a container run's provenance.json with its run when a parent folder is dropped", async () => {
+    const files = await classify(
+      ["cohort/run1/spectra/CoordFiles/NoName_x01_y01_z01.coord", "cohort/run1/provenance.json"].map((rel) =>
+        makeFile(rel.split("/").pop()!, rel),
+      ),
+    );
+    const pkgs = groupFilesByStudy(files);
+    expect(pkgs.map((p) => p.name)).toEqual(["run1"]);
+    expect(group(files).runProvenance?.map((cf) => cf.file.name)).toEqual(["provenance.json"]);
   });
 });
 

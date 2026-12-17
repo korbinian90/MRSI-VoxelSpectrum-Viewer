@@ -60,6 +60,12 @@ npm run typecheck    # TypeScript only
   the run's `Parameters.mat` and its position and orientation from `maps/csi_template` (or
   `maps/mask`), so a click on a map reads the spectrum of the voxel under it. Without
   `Parameters.mat` the template gives the matrix and voxel size as well.
+  The `.coord` files may also come packed, `spectra/CoordFiles` or a whole run folder as `.zip`
+  (zip64 included), `.tar`, `.tar.gz` or `.tgz`: they are read one entry at a time, never unpacked
+  whole, and a voxel present both loose and packed is read from the loose file. Archives without
+  `.coord` files, such as the source archive Part1 writes into each run, are left aside. A tar
+  whose first `.coord` comes after 64 MB of other entries is not read either: the manifest says
+  so, and unpacking it loads its coords.
 - **Deuterium metabolic imaging (2H MRSI)** as a complex NIfTI cube with a JSON sidecar holding
   the spectral metadata, as written by [MRSI.jl](https://github.com/korbinian90/MRSI.jl).
 - **Phosphorus MRSI (31P)** as Siemens enhanced spectroscopy DICOM or NIfTI-MRS: the ppm axis puts
@@ -104,7 +110,10 @@ several folders to load them in one step.
   never paired with a fit.
   Part2's `SpecMap_LCM{Input,Fit,Baseline}.nii.gz` (its `-S` option) show as LCModel's fitted
   spectrum, fit and baseline; its per-metabolite and raw spectral maps are listed, not shown. Where
-  the run's `spectra/CoordFiles` are loaded too, the `.coord` files are read instead.
+  the run's `spectra/CoordFiles` are loaded too, the `.coord` files are read instead. Part2
+  versions before the fix wrote these maps mirrored in x and y; without the `.coord` files the
+  viewer checks them against the run's NAA map (unless the run's `provenance.json` names the fixed
+  Part2) and warns when they look mirrored or cannot be checked. It never flips them.
 - Runs with `rep_<n>/` result folders: maps, spectra and anatomical images in any split. A
   spectra NIfTI needs its `.grid.json` and the run's `meta.json`, or its `.mrs.nii.gz` companion.
 - DICOM: series folders in any split. A series of another acquisition (another

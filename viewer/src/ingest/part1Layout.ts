@@ -99,6 +99,17 @@ function mapRole(run: string, folder: string, name: string): Part1Role | null {
   return { kind: "map", run, folder, met: m[1], quantity };
 }
 
+/** The run folder of a .coord file, as path parts: the folder holding the spectra/
+ *  above its CoordFiles/ (an archive may add folders between them), else the folder
+ *  above the parent of CoordFiles/; none when the path names neither. */
+export function coordRunParts(path: string): string[] {
+  const parts = path.split("/");
+  const at = parts.lastIndexOf("CoordFiles");
+  const spectra = at > 0 ? parts.lastIndexOf("spectra", at - 1) : -1;
+  const end = spectra >= 0 ? spectra : at - 1;
+  return end > 0 ? parts.slice(0, end) : [];
+}
+
 /** The run folder of a Part1 file, for grouping it with the rest of its study. */
 export function part1Run(relPath: string): string | null {
   return part1Role(relPath)?.run ?? null;

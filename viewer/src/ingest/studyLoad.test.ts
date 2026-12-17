@@ -39,6 +39,7 @@ function pendingLoaders() {
     checkGrids: () => (log.push("checkGrids"), grids.promise),
     gridGeometry: () => (log.push("gridGeometry"), grid.promise),
     emptyAnatomicals: () => (log.push("emptyAnatomicals"), empty.promise),
+    specmapMirror: async () => [],
   };
   return { log, loaders, series, lcmodel, signal, grids, grid, empty };
 }
@@ -234,6 +235,77 @@ describe("loadStudy", () => {
     expect([...got.cubes.keys()]).toEqual(["Fits_lcmodel"]);
     expect(got.warnings).toContain(".coord files not read: no readable .coord file");
     expect(s.got.lcmodel).toEqual([null, 1]);
+  });
+
+  it("checks Part2's spectral maps for the mirror only when they are what is shown", async () => {
+    const fitFile = classified(new File([], "SpecMap_LCMFit.nii.gz"), "spectra-nifti");
+    for (const readable of [false, true]) {
+      const p = pendingLoaders();
+      const checked: string[][] = [];
+      p.loaders.specmapMirror = async (_g, cubes) => (checked.push([...cubes.keys()]), ["mirrored"]);
+      const s = recordingSink();
+      const g = testStudy({
+        spectra: new Map([["Fits_lcmodel", [fitFile]]]),
+        lcmodelCoords: [classified(new File([], "x.coord"), "lcmodel-coord")],
+      });
+      const done = loadStudy(g, 2, s.sink, () => false, p.loaders);
+      p.series.resolve(series({ Fits_lcmodel: [testCube({ name: "Fits_lcmodel" })] }));
+      await settle();
+      const lcmodel = { voxels: 1, notes: [] as string[] } as LcmodelStudyLoad;
+      if (readable)
+        p.lcmodel.resolve({
+          cubes: new Map([["Spectra", testCube()]]),
+          base: { name: "lc_signal", niftiFile: new File([], "lc.nii") },
+          lcmodel,
+        });
+      else p.lcmodel.reject(new Error("no readable .coord file"));
+      p.signal.resolve(null);
+      p.grids.resolve(null);
+      p.empty.resolve(new Set());
+      await done;
+      const warnings = (s.got.spectra[0] as { warnings: string[] }).warnings;
+      expect(checked).toEqual(readable ? [] : [["Fits_lcmodel"]]);
+      expect(warnings.includes("mirrored")).toBe(!readable);
+    }
+  });
+
+  it("warns that the mirror check failed, for spectral maps without a fit too", async () => {
+    const p = pendingLoaders();
+    p.loaders.specmapMirror = async () => {
+      throw new Error("boom");
+    };
+    const s = recordingSink();
+    const input = classified(new File([], "SpecMap_LCMInput.nii.gz"), "spectra-nifti");
+    const g = testStudy({ spectra: new Map([["Spectra_window_lcmodel", [input]]]) });
+    const done = loadStudy(g, 1, s.sink, () => false, p.loaders);
+    p.series.resolve(series({ Spectra_window_lcmodel: [testCube({ name: "Spectra_window_lcmodel" })] }));
+    await settle();
+    p.signal.resolve(null);
+    p.grids.resolve(null);
+    p.empty.resolve(new Set());
+    await done;
+    const warnings = (s.got.spectra[0] as { warnings: string[] }).warnings;
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/may be mirrored.*the check failed.*CoordFiles/);
+  });
+
+  it("loads the rest of a study whose only .coord archive is unreadable", async () => {
+    const p = pendingLoaders();
+    const s = recordingSink();
+    const g = testStudy({ lcmodelArchives: [classified(new File([], "CoordFiles.zip"), "lcmodel-archive")] });
+    const done = loadStudy(g, 1, s.sink, () => false, p.loaders);
+    p.series.resolve(series({}));
+    await settle();
+    expect(p.log).toEqual(["seriesCubes", "lcmodelCubes"]);
+    p.lcmodel.reject(new Error("CoordFiles.zip is encrypted"));
+    p.grids.resolve(null);
+    p.empty.resolve(new Set());
+    await done;
+    expect(s.got.error).toBeUndefined();
+    expect((s.got.spectra[0] as { warnings: string[] }).warnings).toContain(
+      ".coord files not read: CoordFiles.zip is encrypted",
+    );
+    expect(s.steps).toContain("done");
   });
 
   it("counts the .coord files left unread beside spectroscopy series", async () => {

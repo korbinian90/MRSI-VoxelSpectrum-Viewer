@@ -7,6 +7,8 @@ import { applyAffine, type Vec3 } from "./affine";
 import { float32NiftiFile, niftiGrid, readNiftiBuffer } from "./nifti";
 import { mincToNifti } from "./minc";
 import { pickedCubeVoxel } from "./seriesVoxel";
+import { archiveFile, tarGzBytes, zipBytes } from "./archiveFixture";
+import { coordArchive } from "./coordArchive";
 import floatSlices from "./fixtures/minc/float_slices.mnc?inline";
 
 /** A Parameters.mat carrying just the Par.CSI fields the geometry comes from. */
@@ -221,6 +223,70 @@ describe("loadLcmodelStudy", () => {
   it("refuses a folder with no usable coord at all", async () => {
     const junk = new File(["not a coord file"], "NoName_x07_y06_z02.coord");
     await expect(loadLcmodelStudy([junk])).rejects.toThrow(/no usable \.coord files/);
+  });
+});
+
+describe("loadLcmodelStudy from archives", () => {
+  const entry = async (name: string, k: number, dir = "CoordFiles/") => ({
+    path: `${dir}${name}.coord`,
+    data: await coordFile(name, k).text(),
+  });
+
+  it("reads archived coords after the loose ones, passing over those read already", async () => {
+    const zip = zipBytes([
+      await entry("NoName_x01_y01_z01", 9),
+      { path: "CoordFiles/NoName_x01_y01_z01.ps", data: "%!PS" },
+      await entry("NoName_x02_y01_z01", 2),
+    ]);
+    const tgz = tarGzBytes([await entry("NoName_x02_y01_z01", 8, ""), await entry("NoName_x03_y01_z01", 3, "a/b/")]);
+    const load = await loadLcmodelStudy(
+      [coordFile("NoName_x01_y01_z01", 1)],
+      null,
+      "LCModel",
+      [],
+      [coordArchive(archiveFile(zip, "run/spectra/CoordFiles.zip")), coordArchive(archiveFile(tgz, "run/more.tar.gz"))],
+    );
+    expect(load.files).toBe(3);
+    expect(load.voxels).toBe(3);
+    expect(load.skipped).toEqual([]);
+    expect(load.archives).toEqual([
+      { name: "CoordFiles.zip", coords: 1, duplicates: 1 },
+      { name: "more.tar.gz", coords: 1, duplicates: 1 },
+    ]);
+    const cube = load.cubes.get("Spectra")!;
+    for (const [x, k] of [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+    ]) {
+      expect(Array.from((await voxelSpectrum(cube, x, 0, 0)).real)).toEqual([k, k, k, k]);
+    }
+  });
+
+  it("keeps what a broken archive gave before it broke, and says so", async () => {
+    const entries = [];
+    for (let x = 1; x <= 40; x++) entries.push(await entry(`NoName_x${String(x).padStart(2, "0")}_y01_z01`, x));
+    const tgz = tarGzBytes(entries);
+    const cut = archiveFile(tgz.subarray(0, tgz.length >> 1), "CoordFiles.tar.gz");
+    const load = await loadLcmodelStudy([], null, "LCModel", [], [coordArchive(cut)]);
+    expect(load.voxels).toBeGreaterThan(0);
+    expect(load.voxels).toBeLessThan(40);
+    expect(load.archives[0].coords).toBe(load.voxels);
+    expect(load.notes).toContainEqual(expect.stringMatching(/^CoordFiles\.tar\.gz: .*; \d+ \.coord read from it/));
+  });
+
+  it("says when an archive held no .coord entry after all", async () => {
+    const tar = archiveFile(tarGzBytes([{ path: "maps/mask.nii", data: "m" }]), "run.tar.gz");
+    const load = await loadLcmodelStudy([coordFile("NoName_x01_y01_z01", 1)], null, "LCModel", [], [coordArchive(tar)]);
+    expect(load.archives).toEqual([{ name: "run.tar.gz", coords: 0, duplicates: 0 }]);
+    expect(load.notes).toContain("run.tar.gz: no .coord entries");
+  });
+
+  it("names the broken archive when it leaves no voxel", async () => {
+    const zip = archiveFile(new Uint8Array(64), "CoordFiles.zip");
+    await expect(loadLcmodelStudy([], null, "LCModel", [], [coordArchive(zip)])).rejects.toThrow(
+      /no usable \.coord files \(0 seen, 0 skipped\); CoordFiles\.zip: no zip directory/,
+    );
   });
 });
 

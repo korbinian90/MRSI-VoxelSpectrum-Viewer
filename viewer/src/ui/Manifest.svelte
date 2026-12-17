@@ -56,6 +56,13 @@
       {#if lcmodel.geometry.placedBy}
         <li class="muted">placed by {lcmodel.geometry.placedBy}</li>
       {/if}
+      {#each lcmodel.archives as a (a)}
+        <li class="muted">
+          {a.coords} <code>.coord</code> from {a.name}{a.duplicates > 0
+            ? `, ${a.duplicates} more already read under the same name`
+            : ""}
+        </li>
+      {/each}
       {#if lcmodel.skipped.length > 0}
         <li class="alert">
           {lcmodel.skipped.length}
@@ -77,6 +84,14 @@
       <li class="alert">
         {unused} LCModel <code>.coord</code> not loaded: this folder also ships spectroscopy series, which are shown instead
       </li>
+    {/if}
+    {#if !lcmodel && study.lcmodelArchives.length > 0}
+      <li class="alert">
+        LCModel <code>.coord</code> archives not read: {summarise(study.lcmodelArchives.map((cf) => cf.file.name))}
+      </li>
+    {/if}
+    {#if study.unreadable.length > 0}
+      <li class="alert">archives not read: {summarise(study.unreadable)}</li>
     {/if}
     {#if study.lcmodelTables.length > 0}
       <li class="muted">
