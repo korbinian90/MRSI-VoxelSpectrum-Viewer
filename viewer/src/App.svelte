@@ -3381,6 +3381,7 @@
   /* The profile sits below the brain view, which keeps its height. */
   .panel.with-profile {
     height: auto;
+    align-self: start;
   }
   .panel.with-profile :global(.brain) {
     height: 520px;
