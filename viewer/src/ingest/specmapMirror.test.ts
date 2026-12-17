@@ -82,6 +82,27 @@ describe("mirrorScore and mirrorWarning", () => {
     expect(mirrorWarning(null)).toMatch(/may be mirrored.*no NAA map on their grid.*CoordFiles/);
   });
 
+  it("scores an off-centre volume whose mirror holds no NAA at all", async () => {
+    const half = (x: number, y: number, z: number) => (x < X / 2 ? naaAt(x, y, z) : 0);
+    const naa = NAA.map((v, i) => (i % X < X / 2 ? v : 0));
+    const fixed = await mirrorScore(fitCube(half), undefined, naa, DIMS);
+    expect(fixed).toMatchObject({ mirrored: 0 });
+    expect(mirrorWarning(fixed)).toBeNull();
+    const flipped = await mirrorScore(
+      fitCube((x, y, z) => half(X - 1 - x, Y - 1 - y, z)),
+      undefined,
+      naa,
+      DIMS,
+    );
+    expect(flipped).toMatchObject({ unchanged: 0 });
+    expect(mirrorWarning(flipped)).toMatch(/look mirrored/);
+  });
+
+  it("takes neither orientation when the better one does not correlate positively", () => {
+    expect(mirrorWarning({ unchanged: -0.29, mirrored: -0.93, voxels: 40 })).toMatch(/may be mirrored.*does not tell/);
+    expect(mirrorWarning({ unchanged: -0.93, mirrored: 0.05, voxels: 40 })).toMatch(/may be mirrored.*does not tell/);
+  });
+
   it("does not compare a map on another grid", async () => {
     expect(await mirrorScore(unchanged, undefined, NAA, [X, Y, Z + 1])).toBeNull();
   });
@@ -130,6 +151,53 @@ describe("specmapMirrorWarnings", () => {
     const old = JSON.stringify({ software: { image_build_refs: { Part2: "7482d7fa82b9e072" } } });
     const w = await specmapMirrorWarnings(study({ naa: true, provenance: old }), new Map([["Fits_lcmodel", mirrored]]));
     expect(w[0]).toMatch(/look mirrored/);
+  });
+
+  it("does not check against an NAA map with another affine", async () => {
+    const g = study({});
+    const shifted = AFFINE.map((v, i) => (i === 3 ? v + 1 : v));
+    const file = withPath(float32NiftiFile(NAA, DIMS, shifted, "NAA_amp_map"), "run/maps/Orig/NAA_amp_map.nii");
+    g.maps.set("NAA", [classified(file, "map-nifti")]);
+    const w = await specmapMirrorWarnings(g, new Map([["Fits_lcmodel", mirrored]]));
+    expect(w[0]).toMatch(/may be mirrored.*no NAA map/);
+  });
+
+  it("warns for spectral maps loaded loose, outside a maps folder", async () => {
+    const fit = classified(new File([], "SpecMap_LCMFit.nii.gz"), "spectra-nifti");
+    const w = await specmapMirrorWarnings(
+      testStudy({ spectra: new Map([["Fits_lcmodel", [fit]]]) }),
+      new Map([["Fits_lcmodel", unchanged]]),
+    );
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatch(/may be mirrored/);
+  });
+
+  it("checks a run by the file its series loaded, not another run's of the same name", async () => {
+    const real = (path: string) => ({
+      ...classified(withPath(new File([], "SpecMap_LCMFit.nii.gz"), path), "spectra-nifti"),
+      specmapPart: "real" as const,
+    });
+    const g = study({ naa: true });
+    g.maps.set("NAA", [
+      classified(
+        withPath(float32NiftiFile(NAA, DIMS, AFFINE, "NAA_amp_map"), "b/run/maps/Orig/NAA_amp_map.nii"),
+        "map-nifti",
+      ),
+    ]);
+    g.spectra.set("Fits_lcmodel", [real("a/run/maps/SpecMap_LCMFit.nii.gz"), real("b/run/maps/SpecMap_LCMFit.nii.gz")]);
+    const w = await specmapMirrorWarnings(g, new Map([["Fits_lcmodel", unchanged]]));
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatch(/may be mirrored.*no NAA map/);
+  });
+
+  it("says why a run with spectral maps but no fit cannot be checked", async () => {
+    const input = classified(
+      withPath(new File([], "SpecMap_LCMInput.nii.gz"), "run/maps/SpecMap_LCMInput.nii.gz"),
+      "spectra-nifti",
+    );
+    const g = testStudy({ spectra: new Map([["Spectra_window_lcmodel", [input]]]) });
+    const w = await specmapMirrorWarnings(g, new Map([["Spectra_window_lcmodel", unchanged]]));
+    expect(w[0]).toMatch(/may be mirrored.*no fit to check/);
   });
 
   it("warns that a run with no NAA map cannot be checked", async () => {

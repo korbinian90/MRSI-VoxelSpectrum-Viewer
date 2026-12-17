@@ -5,11 +5,10 @@
 // mirrored. It only warns; it never flips the spectra.
 
 import type { ClassifiedFile, ClassifiedStudy } from "./classify";
-import { parseNifti1Header, readNiftiBuffer, scalarValues, spatialDims } from "./nifti";
+import { niftiGrid, parseNifti1Header, readNiftiBuffer, scalarValues, spatialDims } from "./nifti";
 import { ppmAxis, voxelSpectrum, type SpectraCube } from "./spectra";
 
-const LCM_FIT = /^SpecMap_LCMFit\.nii(\.gz)?$/;
-const LCM_BASELINE = /^SpecMap_LCMBaseline\.nii(\.gz)?$/;
+const LCM_SPECMAP = /^SpecMap_LCM(Input|Fit|Baseline)\.nii(\.gz)?$/;
 const NAA_MAP = /^NAA(\+NAAG)?_amp_map\.nii(\.gz)?$/;
 /** The NAA band the fitted area is taken over, ppm. */
 const NAA_BAND: [number, number] = [1.95, 2.08];
@@ -17,8 +16,11 @@ const NAA_BAND: [number, number] = [1.95, 2.08];
 const MAX_VOXELS = 2000;
 /** Fewer voxels than this tell nothing. */
 const MIN_VOXELS = 20;
-/** How much better one orientation must correlate to count as the answer. */
+/** How much better one orientation must correlate to count as the answer, and
+ *  how high the better one must be. */
 const MARGIN = 0.1;
+/** Largest difference between the NAA map's and the cube's affine, mm. */
+const AFFINE_TOLERANCE_MM = 1e-3;
 
 const FIX_HINT =
   "Load the run's spectra/CoordFiles folder, unzipped or as .zip / .tar.gz, to place the spectra by their .coord files.";
@@ -99,37 +101,53 @@ export async function mirrorScore(
     same.push(await area(x, y, z));
     mirrored.push(await area(X - 1 - x, Y - 1 - y, z));
   }
+  // A side with no NAA area at all (the mirror of an off-centre volume) correlates as 0.
   const unchanged = pearson(ref, same);
   const mir = pearson(ref, mirrored);
-  if (!Number.isFinite(unchanged) || !Number.isFinite(mir)) return null;
-  return { unchanged, mirrored: mir, voxels: ref.length };
+  if (!Number.isFinite(unchanged) && !Number.isFinite(mir)) return null;
+  return {
+    unchanged: Number.isFinite(unchanged) ? unchanged : 0,
+    mirrored: Number.isFinite(mir) ? mir : 0,
+    voxels: ref.length,
+  };
 }
 
+/** Why a run's spectral maps were not scored, by default. */
+export const NO_NAA_MAP = "no NAA map on their grid to check against";
+
 /** The warning for one run's spectral maps given its score, or null when they
- *  sit on the NAA map's voxels. */
-export function mirrorWarning(score: MirrorScore | null): string | null {
+ *  sit on the NAA map's voxels; `unscored` says why there is no score. */
+export function mirrorWarning(score: MirrorScore | null, unscored = NO_NAA_MAP): string | null {
   const r = (s: MirrorScore) =>
     `r with the NAA map ${s.unchanged.toFixed(2)} unchanged, ${s.mirrored.toFixed(2)} mirrored`;
-  if (score && score.unchanged - score.mirrored > MARGIN) return null;
-  if (score && score.mirrored - score.unchanged > MARGIN) {
+  if (score && score.unchanged > MARGIN && score.unchanged - score.mirrored > MARGIN) return null;
+  if (score && score.mirrored > MARGIN && score.mirrored - score.unchanged > MARGIN) {
     return (
       `Part2's LCModel spectral maps look mirrored in x and y (${r(score)}), ` +
       `as Part2 versions before the fix wrote them. ${FIX_HINT}`
     );
   }
-  const why = score ? `the NAA map does not tell (${r(score)})` : "no NAA map on their grid to check against";
+  const why = score ? `the NAA map does not tell (${r(score)})` : unscored;
   return `Part2's LCModel spectral maps may be mirrored in x and y, as Part2 versions before the fix wrote them; ${why}. ${FIX_HINT}`;
 }
 
-/** The run folder a run file sits in: the path up to its maps/ folder. */
-function runRoot(path: string): string | null {
-  const at = path.lastIndexOf("maps/");
-  return at < 0 ? null : path.slice(0, at);
+/** The run folder a spectral map belongs to, with a trailing slash: the folder
+ *  above its maps/ folder, else its own folder; "" at the top. */
+function runRoot(path: string): string {
+  const parts = path.split("/");
+  const maps = parts.lastIndexOf("maps", parts.length - 2);
+  const keep = maps >= 0 ? parts.slice(0, maps) : parts.slice(0, -1);
+  return keep.length > 0 ? `${keep.join("/")}/` : "";
 }
 
+const sameAffine = (a: Float64Array, b: Float64Array) => a.every((v, i) => Math.abs(v - b[i]) <= AFFINE_TOLERANCE_MM);
+
+/** The run's NAA map on `fit`'s voxels (same dims and affine), or null. An
+ *  unreadable candidate is passed over. */
 async function naaMapOf(
   g: ClassifiedStudy,
   root: string,
+  fit: SpectraCube,
 ): Promise<{ values: Float32Array; dims: [number, number, number] } | null> {
   const files: ClassifiedFile[] = [...g.maps.values()].flat().filter((cf) => {
     const p = pathOf(cf.file);
@@ -142,11 +160,17 @@ async function naaMapOf(
         Number(!pathOf(b.file).startsWith(`${root}maps/Orig/`)) || a.file.name.length - b.file.name.length,
   );
   for (const cf of files) {
-    const buf = await readNiftiBuffer(cf.file);
-    const h = parseNifti1Header(buf);
-    const dims = spatialDims(h);
-    const values = scalarValues(buf, h, dims[0] * dims[1] * dims[2]);
-    if (values) return { values, dims };
+    try {
+      const buf = await readNiftiBuffer(cf.file);
+      const h = parseNifti1Header(buf);
+      const dims = spatialDims(h);
+      if (dims.some((d, i) => d !== fit.shape[i])) continue;
+      if (fit.voxelToRasMm && !sameAffine(niftiGrid(buf).affine, fit.voxelToRasMm)) continue;
+      const values = scalarValues(buf, h, dims[0] * dims[1] * dims[2]);
+      if (values) return { values, dims };
+    } catch {
+      // Try the next candidate.
+    }
   }
   return null;
 }
@@ -155,27 +179,25 @@ async function naaMapOf(
  *  spectral maps (`cubes`, the first repetition), one per run that is not
  *  known to be fixed and does not check out against its NAA map. */
 export async function specmapMirrorWarnings(g: ClassifiedStudy, cubes: Map<string, SpectraCube>): Promise<string[]> {
-  const series = [...g.spectra];
-  const keyOf = (re: RegExp, root: string) =>
-    series.find(([, files]) => files.some((cf) => re.test(cf.file.name) && runRoot(pathOf(cf.file)) === root))?.[0];
-  const roots = new Set<string>();
-  for (const [, files] of series)
-    for (const cf of files) {
-      const root = LCM_FIT.test(cf.file.name) ? runRoot(pathOf(cf.file)) : null;
-      if (root !== null) roots.add(root);
-    }
+  // Per run, its spectral maps that loaded: the file a series loads (studyCubes.ts) decides its run.
+  const runs = new Map<string, Partial<Record<string, SpectraCube>>>();
+  for (const [name, files] of g.spectra) {
+    const cf = files.find((f) => f.specmapPart === "real") ?? files[0];
+    const m = cf && cf.file.name.match(LCM_SPECMAP);
+    const cube = cubes.get(name);
+    if (!m || !cube) continue;
+    const root = runRoot(pathOf(cf.file));
+    runs.set(root, { ...runs.get(root), [m[1]]: cube });
+  }
   const out: string[] = [];
-  for (const root of roots) {
-    const fitKey = keyOf(LCM_FIT, root);
-    const fit = fitKey ? cubes.get(fitKey) : undefined;
-    if (!fit) continue;
+  for (const [root, run] of runs) {
     const prov = (g.runProvenance ?? []).find((cf) => pathOf(cf.file) === `${root}provenance.json`);
-    if (prov && part2Fixed(await prov.file.text())) continue;
-    const baseKey = keyOf(LCM_BASELINE, root);
-    const naa = await naaMapOf(g, root);
-    const score = naa ? await mirrorScore(fit, baseKey ? cubes.get(baseKey) : undefined, naa.values, naa.dims) : null;
-    const w = mirrorWarning(score);
-    if (w) out.push(roots.size > 1 && root ? `${root.replace(/\/$/, "")}: ${w}` : w);
+    if (prov && part2Fixed(await prov.file.text().catch(() => ""))) continue;
+    const fit = run.Fit;
+    const naa = fit ? await naaMapOf(g, root, fit) : null;
+    const score = fit && naa ? await mirrorScore(fit, run.Baseline, naa.values, naa.dims) : null;
+    const w = mirrorWarning(score, fit ? NO_NAA_MAP : "no fit to check against the NAA map");
+    if (w) out.push(runs.size > 1 && root ? `${root.replace(/\/$/, "")}: ${w}` : w);
   }
   return out;
 }

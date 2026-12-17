@@ -319,6 +319,17 @@ describe("classify (Part1 / LCModel layout)", () => {
     expect(pkgs.map((p) => p.name).sort()).toEqual(["a", "b"]);
     for (const p of pkgs) expect(p.files.length).toBe(2);
   });
+
+  it("keeps a container run's provenance.json with its run when a parent folder is dropped", async () => {
+    const files = await classify(
+      ["cohort/run1/spectra/CoordFiles/NoName_x01_y01_z01.coord", "cohort/run1/provenance.json"].map((rel) =>
+        makeFile(rel.split("/").pop()!, rel),
+      ),
+    );
+    const pkgs = groupFilesByStudy(files);
+    expect(pkgs.map((p) => p.name)).toEqual(["run1"]);
+    expect(group(files).runProvenance?.map((cf) => cf.file.name)).toEqual(["provenance.json"]);
+  });
 });
 
 describe("water-referenced concentration maps of a Part1 run", () => {

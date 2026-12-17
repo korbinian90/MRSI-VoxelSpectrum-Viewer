@@ -990,8 +990,9 @@ function getStudyDir(cf: ClassifiedFile): string {
   // of the study.
   const coordRun = coordRunParts(path);
   if (coordRun.length > 0) return coordRun[coordRun.length - 1];
-  // Parameters.mat sits in that same <study> folder, one level up from itself.
-  if (parts[parts.length - 1] === "Parameters.mat" && parts.length >= 2) {
+  // Parameters.mat and a container run's provenance.json sit in that same <study> folder.
+  const base = parts[parts.length - 1];
+  if ((base === "Parameters.mat" || base.toLowerCase() === "provenance.json") && parts.length >= 2) {
     return parts[parts.length - 2];
   }
   if (parts.length >= 3) {

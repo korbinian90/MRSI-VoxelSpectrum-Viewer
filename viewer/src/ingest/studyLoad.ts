@@ -21,7 +21,7 @@ import { atRepetition } from "./repetitions";
 import { checkSpectralGrids, loadGridGeometry, type GridGeometry, type SpectraCube } from "./spectra";
 import { loadLcmodelCubes, loadSeriesCubes } from "./studyCubes";
 import { spanAll } from "./loadTrace";
-import { specmapMirrorWarnings } from "./specmapMirror";
+import { mirrorWarning, specmapMirrorWarnings } from "./specmapMirror";
 import { seriesBase } from "./variants";
 
 /** What the load reads a study with. */
@@ -125,8 +125,11 @@ export async function loadStudy(
     }
     const cubes = atRepetition(reps, 0);
     // Spectra read from Part2's spectral maps may sit mirrored (specmapMirror.ts).
-    if (!lc && [...g.spectra.values()].flat().some((cf) => /^SpecMap_LCMFit\.nii/.test(cf.file.name))) {
-      const mirror = await loaders.specmapMirror(g, cubes).catch(() => []);
+    if (
+      !lc &&
+      [...g.spectra.values()].flat().some((cf) => /^SpecMap_LCM(Input|Fit|Baseline)\.nii/.test(cf.file.name))
+    ) {
+      const mirror = await loaders.specmapMirror(g, cubes).catch(() => [mirrorWarning(null, "the check failed")!]);
       if (cancelled()) return;
       warnings = [...warnings, ...mirror];
     }
