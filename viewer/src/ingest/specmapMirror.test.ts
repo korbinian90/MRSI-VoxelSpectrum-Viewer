@@ -200,6 +200,28 @@ describe("specmapMirrorWarnings", () => {
     expect(w[0]).toMatch(/may be mirrored.*no fit to check/);
   });
 
+  it("passes over an unreadable NAA map to the next one", async () => {
+    const g = study({});
+    g.maps.set("NAA", [
+      classified(
+        withPath(new File([new Uint8Array(10)], "NAA_amp_map.nii"), "run/maps/Orig/NAA_amp_map.nii"),
+        "map-nifti",
+      ),
+      classified(
+        withPath(float32NiftiFile(NAA, DIMS, AFFINE, "NAA+NAAG_amp_map"), "run/maps/Orig/NAA+NAAG_amp_map.nii"),
+        "map-nifti",
+      ),
+    ]);
+    const w = await specmapMirrorWarnings(g, new Map([["Fits_lcmodel", mirrored]]));
+    expect(w[0]).toMatch(/look mirrored/);
+  });
+
+  it("finds a provenance.json whatever its case", async () => {
+    const g = study({ naa: true });
+    g.runProvenance = [classified(withPath(new File([RC23], "Provenance.json"), "run/Provenance.json"), "meta-json")];
+    expect(await specmapMirrorWarnings(g, new Map([["Fits_lcmodel", mirrored]]))).toEqual([]);
+  });
+
   it("warns that a run with no NAA map cannot be checked", async () => {
     const w = await specmapMirrorWarnings(study({}), new Map([["Fits_lcmodel", unchanged]]));
     expect(w[0]).toMatch(/may be mirrored.*no NAA map/);

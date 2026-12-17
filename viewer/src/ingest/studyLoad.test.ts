@@ -269,6 +269,26 @@ describe("loadStudy", () => {
     }
   });
 
+  it("warns that the mirror check failed, for spectral maps without a fit too", async () => {
+    const p = pendingLoaders();
+    p.loaders.specmapMirror = async () => {
+      throw new Error("boom");
+    };
+    const s = recordingSink();
+    const input = classified(new File([], "SpecMap_LCMInput.nii.gz"), "spectra-nifti");
+    const g = testStudy({ spectra: new Map([["Spectra_window_lcmodel", [input]]]) });
+    const done = loadStudy(g, 1, s.sink, () => false, p.loaders);
+    p.series.resolve(series({ Spectra_window_lcmodel: [testCube({ name: "Spectra_window_lcmodel" })] }));
+    await settle();
+    p.signal.resolve(null);
+    p.grids.resolve(null);
+    p.empty.resolve(new Set());
+    await done;
+    const warnings = (s.got.spectra[0] as { warnings: string[] }).warnings;
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/may be mirrored.*the check failed.*CoordFiles/);
+  });
+
   it("loads the rest of a study whose only .coord archive is unreadable", async () => {
     const p = pendingLoaders();
     const s = recordingSink();

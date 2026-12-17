@@ -191,12 +191,19 @@ export async function specmapMirrorWarnings(g: ClassifiedStudy, cubes: Map<strin
   }
   const out: string[] = [];
   for (const [root, run] of runs) {
-    const prov = (g.runProvenance ?? []).find((cf) => pathOf(cf.file) === `${root}provenance.json`);
+    const prov = (g.runProvenance ?? []).find(
+      (cf) => pathOf(cf.file).toLowerCase() === `${root}provenance.json`.toLowerCase(),
+    );
     if (prov && part2Fixed(await prov.file.text().catch(() => ""))) continue;
     const fit = run.Fit;
     const naa = fit ? await naaMapOf(g, root, fit) : null;
     const score = fit && naa ? await mirrorScore(fit, run.Baseline, naa.values, naa.dims) : null;
-    const w = mirrorWarning(score, fit ? NO_NAA_MAP : "no fit to check against the NAA map");
+    const unscored = !fit
+      ? "no fit to check against the NAA map"
+      : naa
+        ? "too few voxels with NAA to compare"
+        : NO_NAA_MAP;
+    const w = mirrorWarning(score, unscored);
     if (w) out.push(runs.size > 1 && root ? `${root.replace(/\/$/, "")}: ${w}` : w);
   }
   return out;
