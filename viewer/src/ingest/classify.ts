@@ -526,6 +526,8 @@ export interface ClassifiedStudy {
   /** Part1's images on that grid (csi_template, mask), which place it in scanner space. */
   gridTemplates: ClassifiedFile[];
   metaJson: ClassifiedFile | null;
+  /** The provenance.json files of container runs (rc23 on), one per run root. */
+  runProvenance?: ClassifiedFile[];
   /** How a Part1 run scaled its concentration maps (waterScaling.ts). */
   waterScaling: ClassifiedFile | null;
   ignored: number;
@@ -607,6 +609,7 @@ export function group(classified: ClassifiedFile[]): ClassifiedStudy {
         study.gridTemplates.push(cf);
         break;
       case "meta-json":
+        if (cf.file.name.toLowerCase() === "provenance.json") (study.runProvenance ??= []).push(cf);
         // A study can carry several loose .json files; the schema's own
         // meta.json wins over any of them regardless of enumeration order.
         if (!study.metaJson || cf.file.name.toLowerCase() === "meta.json") {

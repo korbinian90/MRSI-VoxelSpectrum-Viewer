@@ -110,7 +110,10 @@ several folders to load them in one step.
   never paired with a fit.
   Part2's `SpecMap_LCM{Input,Fit,Baseline}.nii.gz` (its `-S` option) show as LCModel's fitted
   spectrum, fit and baseline; its per-metabolite and raw spectral maps are listed, not shown. Where
-  the run's `spectra/CoordFiles` are loaded too, the `.coord` files are read instead.
+  the run's `spectra/CoordFiles` are loaded too, the `.coord` files are read instead. Part2
+  versions before the fix wrote these maps mirrored in x and y; without the `.coord` files the
+  viewer checks them against the run's NAA map (unless the run's `provenance.json` names the fixed
+  Part2) and warns when they look mirrored or cannot be checked. It never flips them.
 - Runs with `rep_<n>/` result folders: maps, spectra and anatomical images in any split. A
   spectra NIfTI needs its `.grid.json` and the run's `meta.json`, or its `.mrs.nii.gz` companion.
 - DICOM: series folders in any split. A series of another acquisition (another
