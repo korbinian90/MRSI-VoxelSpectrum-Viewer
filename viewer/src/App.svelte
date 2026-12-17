@@ -286,7 +286,7 @@
     } else if (e.key.toUpperCase() === "M" && !e.repeat && !e.shiftKey && mrsiGrid && devMode) {
       const modes = FRAME_MODES.map(([m]) => m).filter((m) => m !== "unrotated" || unrotated);
       frameMode = modes[(modes.indexOf(frameMode) + 1) % modes.length];
-    } else if ("XYZ".includes(e.key.toUpperCase()) && !e.repeat && !e.shiftKey && mrsiGrid) {
+    } else if ("XYZ".includes(e.key.toUpperCase()) && !e.repeat && !e.shiftKey && mrsiGrid && devMode) {
       const axis = "XYZ".indexOf(e.key.toUpperCase()) as Axis;
       profileAxis = profileAxis === axis ? null : axis;
     } else if (e.key.toUpperCase() === "O" && !e.repeat && !e.shiftKey && roiRegion) {
@@ -299,7 +299,7 @@
       plotDrag = plotDrag === "band" ? "zoom" : "band";
     } else if (e.key.toUpperCase() === "Q" && !e.repeat && !e.shiftKey && qcAvailable) {
       qcOpen = !qcOpen;
-    } else if (e.key.toUpperCase() === "S" && !e.repeat && !e.shiftKey && compareOptions.length > 0) {
+    } else if (e.key.toUpperCase() === "S" && !e.repeat && !e.shiftKey && compareOptions.length > 0 && devMode) {
       chooseCompare(compareSource ? null : (compareSourceOf(compareOptions, lastCompared) ?? compareOptions[0]).key);
     }
   }
@@ -322,8 +322,9 @@
   let frameError = $state<string | null>(null);
   /** Grid of the map on screen, for a study without spectra. */
   let mapGrid = $state<Grid | null>(null);
-  /** Developer mode shows the controls for checking a pipeline (frame, phase,
-   *  axis, fit-window, peak matching, B0 display, band options, provenance). */
+  /** Developer mode shows the controls for checking a pipeline (frame, compare,
+   *  profile, phase, axis, fit-window, peak matching, B0 display, band options,
+   *  spectral NIfTI export, provenance). */
   let devMode = $state(false);
   /** Toggles the NiiVue keyboard/mouse shortcuts overlay on the brain view. */
   let showShortcuts = $state(false);
@@ -1482,6 +1483,8 @@
     bandLog = false;
     spectralAutoScale = true;
     plotDrag = "zoom";
+    profileAxis = null;
+    compareChosen = null;
   }
   let devWasOn: boolean | null = null;
   $effect(() => {
@@ -2436,7 +2439,7 @@
           active={devMode}
           aria-pressed={devMode}
           onclick={() => (devMode = !devMode)}
-          title="Developer mode (D toggles): the controls for checking a pipeline, such as frame, phase, fit window, peak matching, B0 display, band options and provenance. Off: they are hidden and back at their defaults."
+          title="Developer mode (D toggles): the controls for checking a pipeline, such as frame, source comparison, profile, phase, fit window, peak matching, B0 display, band options, NIfTI export of the spectral image and provenance. Off: they are hidden and back at their defaults."
         >
           DEV
         </ToggleButton>
@@ -2476,7 +2479,7 @@
             </select>
           </label>
         {/if}
-        {#if compareOptions.length > 0}
+        {#if compareOptions.length > 0 && devMode}
           <label
             class="cmap-picker"
             title="Show the selected map of a second source beside it (S toggles). Both views share the crosshair, the slice and one window, so a colour means one value in both; maps not on one grid are not compared."
@@ -2527,7 +2530,7 @@
         >
           RADIOLOGICAL
         </ToggleButton>
-        {#if mrsiGrid}
+        {#if mrsiGrid && devMode}
           <label
             class="cmap-picker"
             title="The map on screen along one axis of the spectra grid, through the crosshair or, with the ROI spectrum shown, as the ROI's mean per slice (keys X, Y, Z; the same key again hides it)"
@@ -2638,7 +2641,7 @@
                 QC
               </ToggleButton>
             {/if}
-            {#if spectralOn}
+            {#if spectralOn && devMode}
               <!-- Shown, disabled, while the image is read, so the window after it stays put. -->
               <ToggleButton
                 disabled={!(
@@ -2863,7 +2866,12 @@
 
   <section class="layout" class:comparing={compareSource !== null}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="panel" ondragover={(e) => e.preventDefault()} ondrop={onRoiDrop}>
+    <div
+      class="panel"
+      class:with-profile={profileAxis !== null && mrsiGrid !== null}
+      ondragover={(e) => e.preventDefault()}
+      ondrop={onRoiDrop}
+    >
       <BrainView
         onLoadError={(message) => (displayError = message)}
         onLoaded={() => (displayError = null)}
@@ -3369,5 +3377,13 @@
     height: 520px;
     overflow: hidden;
     position: relative;
+  }
+  /* The profile sits below the brain view, which keeps its height. */
+  .panel.with-profile {
+    height: auto;
+    align-self: start;
+  }
+  .panel.with-profile :global(.brain) {
+    height: 520px;
   }
 </style>

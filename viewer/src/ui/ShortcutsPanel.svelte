@@ -30,14 +30,18 @@
       <tr><td><kbd>R</kbd></td><td>radiological / neurological convention</td></tr>
       <tr>
         <td><kbd>X</kbd> / <kbd>Y</kbd> / <kbd>Z</kbd></td><td>
-          map profile along that spectra grid axis; the same key again hides it
+          map profile along that spectra grid axis; the same key again hides it (developer mode)
         </td>
       </tr>
       <tr><td><kbd>O</kbd></td><td>ROI mean spectrum / crosshair voxel spectrum (with an ROI loaded)</td></tr>
       <tr><td><kbd>B</kbd></td><td>colour bar of the map on screen</td></tr>
       <tr><td><kbd>Q</kbd></td><td>quality table and thresholds of the picked voxel</td></tr>
       <tr><td><kbd>I</kbd></td><td>a drag on the spectrum zooms / chooses the band (From spectra)</td></tr>
-      <tr><td><kbd>S</kbd></td><td>compare the map with a second source side by side, or back to one view</td></tr>
+      <tr>
+        <td><kbd>S</kbd></td><td>
+          compare the map with a second source side by side, or back to one view (developer mode)
+        </td>
+      </tr>
     </tbody>
   </table>
 </div>
