@@ -371,7 +371,7 @@
   }
 
   /** Recompute the overlay's range for the frame on screen and report it. */
-  async function reportOverlayRange(): Promise<void> {
+  async function reportOverlayRange(report = true): Promise<void> {
     if (!nv || !hasOverlay()) return;
     // The load takes a header cal_min/cal_max as its "robust" range when
     // the file has one (dcm2niix can carry the DICOM window, which FIRE
@@ -379,6 +379,7 @@
     // percentiles come from a 1000-bin histogram that falls back to the full
     // range when a few outliers put most voxels into one bin.
     await nv.recalculateCalMinMax(1);
+    if (!report) return;
     const v = nv.volumes[1];
     const lo = Number(v?.globalMin);
     const hi = Number(v?.globalMax);
@@ -545,6 +546,9 @@
           // Loads end in the order they started; this guards the bookkeeping.
           if (request < shownLoad) return;
           shownLoad = request;
+          // The same overlay loaded again with another layer beside it (ROI, profile)
+          // keeps the parent's window: its range is not reported as a new map's.
+          const sameOverlay = overlayKey !== null && overlayKey === loadedOverlayKey && dk === loadedDisplayKey;
           loadedAnatomicalKey = anatomicalKey;
           loadedOverlayKey = overlayKey;
           loadedRoiKey = roiKey;
@@ -593,14 +597,22 @@
             onOverlayValue?.(null, null);
           }
           if (overlayKey === null) return;
-          await reportOverlayRange();
+          await reportOverlayRange(!sameOverlay);
           if (request === shownLoad) await applyWindow();
         })
         .catch((err: unknown) => {
           console.error("loadVolumes failed:", err);
+          // The scene of the last load stays: a band change skipped meanwhile is written now.
+          void showBand();
           // A request that was left or overtaken says nothing about the image asked for now.
           if (request < shownLoad) return;
-          if (anatomicalKey !== (volume?.name ?? null) || overlayKey !== (overlay?.name ?? null) || dk !== displayKey)
+          if (
+            anatomicalKey !== (volume?.name ?? null) ||
+            overlayKey !== (overlay?.name ?? null) ||
+            roiKey !== (roi?.name ?? null) ||
+            bandKey !== (band && bandColormap ? band.name : null) ||
+            dk !== displayKey
+          )
             return;
           const what = overlay ? `${volume.name} with ${overlay.label}` : volume.name;
           onLoadError?.(`Could not display ${what}: ${err instanceof Error ? err.message : String(err)}`);

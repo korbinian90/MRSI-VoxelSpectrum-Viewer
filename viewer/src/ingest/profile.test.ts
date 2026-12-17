@@ -10,6 +10,7 @@ import {
   lineProfile,
   profileCsv,
   profileOf,
+  profilePointVoxel,
   profileVoxels,
   roiProfile,
 } from "./profile";
@@ -77,11 +78,13 @@ describe("roiProfile", () => {
       [2, 0, 1],
       [2, 2, 1],
     ];
-    const p = roiProfile(MAP, GRID, members, 0);
+    const p = roiProfile(MAP, GRID, members, 0)!;
     // Slice x = 1 leaves out its NaN voxel; slices 0 and 3 hold no member.
     expect(p.values).toEqual([NaN, 110, 211, NaN]);
     expect(p.positions).toEqual([10, 8, 6, 4]);
-    expect(roiProfile(MAP, GRID, members, 2).values).toEqual([110, 211]);
+    expect(roiProfile(MAP, GRID, members, 2)!.values).toEqual([110, 211]);
+    expect(roiProfile(MAP, GRID, [], 0)).toBeNull();
+    expect(roiProfile(MAP, GRID, [[7, 0, 0]], 0)).toBeNull();
   });
 });
 
@@ -123,6 +126,21 @@ describe("profileOf", () => {
     const big: FieldMap = { ...MAP, hz: Float32Array.from({ length: 24 }, (_, n) => 1e7 + (n % 2)) };
     const s = profileOf(big, GRID, { axis: 2, spread: "slice", through: null })!;
     expect(s.sd[0]).toBeCloseTo(Math.sqrt((12 * 0.25) / 11), 6);
+  });
+
+  it("moves the crosshair to a voxel the clicked point takes", () => {
+    const members: Vec3[] = [
+      [1, 0, 0],
+      [2, 2, 1],
+    ];
+    const p = profileOf(MAP, GRID, { axis: 0, spread: "roi", through: null, members })!;
+    // From (1, 0, 0), x = 2 keeps y and z only if that voxel is in the ROI: it is not.
+    expect(profilePointVoxel(p, GRID, 2, [1, 0, 0])).toEqual([2, 2, 1]);
+    expect(profilePointVoxel(p, GRID, 1, [1, 0, 0])).toEqual([1, 0, 0]);
+    expect(profilePointVoxel(p, GRID, 2, null)).toEqual([2, 2, 1]);
+    expect(profilePointVoxel(p, GRID, 0, [1, 0, 0])).toBeNull();
+    const line = lineProfile(MAP, GRID, [0, 2, 1], 0);
+    expect(profilePointVoxel(line, GRID, 3, [0, 2, 1])).toEqual([3, 2, 1]);
   });
 
   it("needs a crosshair for the line and an ROI for the ROI spread", () => {

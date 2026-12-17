@@ -128,12 +128,13 @@
         ],
         series: [
           { label: "mm" },
-          { label: mapName, stroke, width: 1.5, points: { size: 5 }, spanGaps: false },
+          // Points always shown: uPlot hides them on a dense axis, which would hide a lone value.
+          { label: mapName, stroke, width: 1.5, points: { show: true, size: 5 }, spanGaps: false },
           {
             label: `fewer than ${FEW} voxels`,
             stroke: faint,
             width: 0,
-            points: { size: 5, stroke: faint, fill: faint },
+            points: { show: true, size: 5, stroke: faint, fill: faint },
           },
           { label: "+SD", stroke: "transparent", points: { show: false } },
           { label: "-SD", stroke: "transparent", points: { show: false } },
@@ -157,8 +158,10 @@
           ],
           setCursor: [
             (u: uPlot) => {
+              // Only a point with a value: the axis also holds the gaps between them.
               const k = u.cursor.idx;
-              hovered = k === null || k === undefined ? null : order[k];
+              const i = k === null || k === undefined ? null : order[k];
+              hovered = i !== null && p.counts[i] > 0 && Number.isFinite(p.values[i]) ? i : null;
               onhover?.(hovered);
             },
           ],

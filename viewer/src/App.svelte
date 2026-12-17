@@ -107,7 +107,7 @@
   import { readRoi } from "./ui/roiSpectrum";
   import RoiControls, { type RoiRegion } from "./ui/RoiControls.svelte";
   import Profile from "./ui/Profile.svelte";
-  import { gridVoxelAt, profileOf, profileVoxels, type Axis, type Spread } from "./ingest/profile";
+  import { gridVoxelAt, profileOf, profilePointVoxel, profileVoxels, type Axis, type Spread } from "./ingest/profile";
   import { regionNiftiFile, shownMapFrame, shownMapVolume } from "./ingest/roi";
   import { bandShift, pointFrames, readBandImage, readPointImage, startPpm } from "./ui/spectralImage";
   import { downloadBlob } from "./ui/download";
@@ -2183,22 +2183,12 @@
       : null,
   );
 
-  /** Move the crosshair to point `index` of the profile: along the axis from the
-   *  crosshair voxel, or to a voxel the point takes when there is no crosshair. */
+  /** Move the crosshair to a voxel that point `index` of the profile takes. */
   function pickProfilePoint(index: number): void {
     const g = mrsiGrid;
     const p = profileData;
-    if (!g || !p || profileAxis === null) return;
-    let v: Vec3 | null = null;
-    if (profileThrough) {
-      v = [...profileThrough];
-      v[profileAxis] = index;
-    } else {
-      const k = p.voxels[index]?.[0];
-      if (k !== undefined)
-        v = [k % g.dims[0], Math.floor(k / g.dims[0]) % g.dims[1], Math.floor(k / (g.dims[0] * g.dims[1]))];
-    }
-    if (v) brainView?.moveCrosshair(applyAffine(g.affine, v));
+    const v = g && p ? profilePointVoxel(p, g, index, profileThrough) : null;
+    if (v) brainView?.moveCrosshair(applyAffine(g!.affine, v));
   }
 
   /** The ROI voxels the cut keeps, the same set while the cut keeps the same voxels. */

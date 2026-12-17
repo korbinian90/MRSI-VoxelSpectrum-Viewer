@@ -147,9 +147,35 @@ export function lineProfile(map: FieldMap, grid: Grid, through: Vec3, axis: Axis
   return profileOf(map, grid, { axis, spread: "line", through })!;
 }
 
-/** The mean of the map over the ROI voxels `members` in each slice across `axis`. */
-export function roiProfile(map: FieldMap, grid: Grid, members: Vec3[], axis: Axis): Profile {
-  return profileOf(map, grid, { axis, spread: "roi", through: null, members })!;
+/** The mean of the map over the ROI voxels `members` in each slice across `axis`; null when none lies on the grid. */
+export function roiProfile(map: FieldMap, grid: Grid, members: Vec3[], axis: Axis): Profile | null {
+  return profileOf(map, grid, { axis, spread: "roi", through: null, members });
+}
+
+/**
+ * The voxel to put the crosshair on for point `index`: the crosshair voxel
+ * moved along the axis when the point takes it (always for the line and the
+ * bands), else the voxel of the point nearest to it across the axis, or the
+ * point's first voxel without a crosshair. Null for a point without voxels.
+ */
+export function profilePointVoxel(profile: Profile, grid: Grid, index: number, through: Vec3 | null): Vec3 | null {
+  const [X, Y] = grid.dims;
+  const at = (k: number): Vec3 => [k % X, Math.floor(k / X) % Y, Math.floor(k / (X * Y))];
+  const list = profile.voxels[index] ?? [];
+  if (list.length === 0) return null;
+  if (!through) return at(list[0]);
+  const want: Vec3 = [...through];
+  want[profile.axis] = index;
+  const wantK = want[0] + X * (want[1] + Y * want[2]);
+  if (list.includes(wantK)) return want;
+  let best = at(list[0]);
+  let bestD = Infinity;
+  for (const k of list) {
+    const v = at(k);
+    const d = (v[0] - want[0]) ** 2 + (v[1] - want[1]) ** 2 + (v[2] - want[2]) ** 2;
+    if (d < bestD) [best, bestD] = [v, d];
+  }
+  return best;
 }
 
 /**
