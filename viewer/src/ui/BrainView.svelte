@@ -44,6 +44,8 @@
     overlayFrame = 0,
     overlayOpacity = 0.5,
     roi = null,
+    band = null,
+    dimCrosshair = false,
     /** NiiVue colormap for the overlay. Empty string = the default map colormap. */
     colormap = "",
     /** When true, NiiVue interpolates trilinearly (smooth). When false (our
@@ -79,6 +81,12 @@
     overlayOpacity: number;
     /** A 0/1 region volume drawn as an outline over the image and overlay. */
     roi?: { name: string; niftiFile: File } | null;
+    /** A 0/1/2 volume on a grid tinted over everything: `niftiFile`
+     *  is loaded once per `name`, then `data` (the voxels in file order)
+     *  replaces its values in place. */
+    band?: { name: string; niftiFile: File; data: Uint8Array } | null;
+    /** Draw the crosshair faint, for a highlight that should stand out. */
+    dimCrosshair?: boolean;
     colormap?: string;
     smooth?: boolean;
     radiological?: boolean;
@@ -129,8 +137,10 @@
   let loadedAnatomicalKey: string | null = null;
   let loadedOverlayKey: string | null = null;
   let loadedRoiKey: string | null = null;
-  /** The label colormap the ROI outline is drawn with. */
+  let loadedBandKey: string | null = null;
+  /** The label colormaps the ROI and the band outlines are drawn with. */
   let roiColormap = "";
+  let bandColormap = "";
 
   /** Whether layer 1 is the overlay; it is the ROI when only that is shown. */
   function hasOverlay(): boolean {
@@ -165,6 +175,7 @@
   let startedAnatomicalKey: string | null = null;
   let startedOverlayKey: string | null = null;
   let startedRoiKey: string | null = null;
+  let startedBandKey: string | null = null;
   /** Whether the crosshair has been placed, so a newly loaded overlay can
    *  report its value there without inventing a pick. */
   let crosshairPlaced = false;
@@ -233,6 +244,18 @@
           });
         } catch (err: unknown) {
           console.error("addColormap(roi) failed, no ROI outline:", err);
+        }
+        try {
+          bandColormap = view.addColormap("profile_band", {
+            R: [0, 0, 255],
+            G: [0, 200, 255],
+            B: [0, 255, 255],
+            A: [0, 255, 255],
+            I: [0, 1, 2],
+            labels: ["", "profile", "point"],
+          });
+        } catch (err: unknown) {
+          console.error("addColormap(band) failed, no profile outline:", err);
         }
         ready = true;
         try {
@@ -308,6 +331,35 @@
     crosshairPlaced = true;
     if (nv.volumes.length > 0) placeCrosshair(shownTransform);
   });
+
+  /** Write the band's voxels into its layer, the last one, once it is on screen. */
+  async function showBand(): Promise<void> {
+    const b = band;
+    if (!nv || !b || loadedBandKey !== b.name || nv.volumes.length === 0) return;
+    await nv
+      .updateVolumeData(nv.volumes.length - 1, b.data)
+      .catch((err: unknown) => console.error("updateVolumeData(band) failed:", err));
+  }
+
+  $effect(() => {
+    void band?.data;
+    if (!nv || !ready) return;
+    void showBand();
+  });
+
+  $effect(() => {
+    const dim = dimCrosshair;
+    if (!nv || !ready) return;
+    nv.crosshairColor = dim ? [0.45, 0.12, 0.12, 1] : [1, 0, 0, 1];
+    nv.drawScene?.();
+  });
+
+  /** Move the crosshair to world point `mm`, reported as a pick like a click there. */
+  export function moveCrosshair(mm: readonly number[]): void {
+    if (!nv || nv.volumes.length === 0) return;
+    const at = crosshairFraction([mm[0], mm[1], mm[2]], shownTransform, (p) => nv!.model.mm2scene(p));
+    if (at) nv.crosshairPos = at;
+  }
 
   /** Recompute the overlay's range for the frame on screen and report it. */
   async function reportOverlayRange(): Promise<void> {
@@ -393,6 +445,7 @@
     const anatomicalKey = volume?.name ?? null;
     const overlayKey = overlay?.name ?? null;
     const roiKey = roi?.name ?? null;
+    const bandKey = band && bandColormap ? band.name : null;
 
     const transform = display;
     const dk = displayKey;
@@ -400,6 +453,7 @@
       anatomicalKey !== loadedAnatomicalKey ||
       overlayKey !== loadedOverlayKey ||
       roiKey !== loadedRoiKey ||
+      bandKey !== loadedBandKey ||
       dk !== loadedDisplayKey;
 
     // What was asked for is on screen, so an earlier failure no longer applies.
@@ -438,10 +492,22 @@
           isColorbarVisible: false,
         });
       }
+      if (band && bandKey) {
+        layers.push({
+          url: band.niftiFile,
+          name: "profile",
+          colormap: bandColormap,
+          // A band one voxel wide has no interior to drop, so it is tinted, not outlined.
+          opacity: 0.45,
+          isLegendVisible: false,
+          isColorbarVisible: false,
+        });
+      }
       const request = ++loadsStarted;
       startedAnatomicalKey = anatomicalKey;
       startedOverlayKey = overlayKey;
       startedRoiKey = roiKey;
+      startedBandKey = bandKey;
       startedDisplayKey = dk;
       const files = Promise.all(layers.map((l) => shownFile(l.url, transform, dk)));
       // A load overtaken before its turn is dropped.
@@ -467,6 +533,7 @@
           loadedAnatomicalKey = anatomicalKey;
           loadedOverlayKey = overlayKey;
           loadedRoiKey = roiKey;
+          loadedBandKey = bandKey;
           loadedDisplayKey = dk;
           shownTransform = transform;
           shownToWorld = transform ? invertAffine4(transform) : null;
@@ -475,11 +542,19 @@
           const nowAnatomical = volume?.name ?? null;
           const nowOverlay = overlay?.name ?? null;
           const nowRoi = roi?.name ?? null;
-          if (anatomicalKey !== nowAnatomical || overlayKey !== nowOverlay || roiKey !== nowRoi || dk !== displayKey) {
+          const nowBand = band && bandColormap ? band.name : null;
+          if (
+            anatomicalKey !== nowAnatomical ||
+            overlayKey !== nowOverlay ||
+            roiKey !== nowRoi ||
+            bandKey !== nowBand ||
+            dk !== displayKey
+          ) {
             if (
               startedAnatomicalKey !== nowAnatomical ||
               startedOverlayKey !== nowOverlay ||
               startedRoiKey !== nowRoi ||
+              startedBandKey !== nowBand ||
               startedDisplayKey !== displayKey
             ) {
               reloadTick++;
@@ -488,6 +563,7 @@
           }
           onLoaded?.();
           scaleCrosshairToFov();
+          if (bandKey !== null) void showBand();
           // A 4D base image starts on frame 0.
           void followFrame();
           // Shown by the range recalculation below, which updates the GPU.

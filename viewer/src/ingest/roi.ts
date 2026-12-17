@@ -281,7 +281,7 @@ export async function shownMapFrame(file: File, name: string, frame: number): Pr
 }
 
 /** The region as a uint8 0/1 NIfTI on the mask's own grid, for display. */
-export function regionNiftiFile(mask: RoiMask, region: Uint8Array, name: string): File {
+export function regionNiftiFile(mask: Pick<RoiMask, "dims" | "affine">, region: Uint8Array, name: string): File {
   const out = new ArrayBuffer(NIFTI_HEADER_BYTES + region.length);
   writeNiftiHeader(new DataView(out), [...mask.dims], mask.affine, { code: 2, bits: 8 });
   new Uint8Array(out, NIFTI_HEADER_BYTES).set(region);

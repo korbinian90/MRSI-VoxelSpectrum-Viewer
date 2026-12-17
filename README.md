@@ -143,6 +143,13 @@ ROI table leaves out the voxels that fail its own uncertainty or the shared SNR 
 With the map source "From spectra" the profile and the ROI statistics follow the spectral-point
 or ppm-band image on screen.
 
+PROFILE (or keys X, Y, Z) plots the map on screen along one axis of the spectra grid, below the
+brain view, and tints the voxels it takes on the brain. Each point is one voxel of the line
+through the crosshair, or the mean (± SD) of a 3 x 3 or 5 x 5 band around it, of the whole slice
+across the axis, or of the ROI's voxels in that slice. By default only the fitted voxels count,
+those where the map is not zero. Hovering a point highlights its voxels, clicking it moves the
+crosshair there, and CSV saves position, mean, SD and voxel count per point.
+
 ## Citation
 
 If you use this software, please cite it; see [CITATION.cff](CITATION.cff).
