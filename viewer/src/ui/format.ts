@@ -25,10 +25,11 @@ export function fmtMapValue(v: number | null): string {
 }
 
 /** The value of map `name` for the crosshair readout, with the unit of a
- *  concentration map, whose zero marks a voxel left undefined. */
-export function fmtMapReading(v: number | null, name: string | null): string {
+ *  concentration map, whose zero marks a voxel left undefined, or the `unit` the run records. */
+export function fmtMapReading(v: number | null, name: string | null, unit?: string): string {
   const c = concentrationUnit(name);
-  if (!c || v === null || Number.isNaN(v)) return fmtMapValue(v);
+  if (v === null || Number.isNaN(v)) return fmtMapValue(v);
+  if (!c) return unit ? `${fmtMapValue(v)} ${unit}` : fmtMapValue(v);
   return v === 0 ? "undefined" : `${fmtMapValue(v)} ${c.unit}`;
 }
 

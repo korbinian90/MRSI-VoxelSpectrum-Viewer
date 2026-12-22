@@ -108,6 +108,20 @@
         {/each}
       </dl>
     {/if}
+    {#each record.warnings ?? [] as w}
+      <p class="warning">{w}</p>
+    {/each}
+    {#if record.settings?.length}
+      <details>
+        <summary>Settings of the run</summary>
+        <dl class="flags">
+          {#each record.settings as s}
+            <dt>{s.name}</dt>
+            <dd>{s.value} <span class="program">{s.source}</span></dd>
+          {/each}
+        </dl>
+      </details>
+    {/if}
     {#each series as s}
       <div class="series">
         <dl class="members">
@@ -195,6 +209,10 @@
     font-size: 1.2rem;
     line-height: 1;
     cursor: pointer;
+  }
+  .warning {
+    margin: 0.3rem 0;
+    color: #e0b050;
   }
   .close:hover {
     color: #fff;

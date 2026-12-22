@@ -141,12 +141,18 @@ export async function loadRepetition(
     // <Series>.nii.gz and its .grid.json: both describe the same samples.
     const folder = repetitionFolder(first);
     const inFolder = (cf: { file: File }) => repetitionFolder(cf.file) === folder;
-    const mrs = g.niftiMrs.get(sname)?.find(inFolder)?.file;
+    const companion = g.niftiMrs.get(sname)?.find(inFolder);
+    const mrs = companion?.file;
     const h = mrs ? await readNiftiMrsHeader(mrs) : null;
     if (mrs && h) {
       const siblings = [...g.niftiMrs.values()].flat().filter(inFolder);
       const grid = parentGrid(h, await Promise.all(siblings.map((cf) => readNiftiMrsHeader(cf.file))));
-      const { cube, baseImage, baseName, warning, channels } = await loadNiftiMrs(mrs, grid, sname);
+      const { cube, baseImage, baseName, warning, channels } = await loadNiftiMrs(
+        mrs,
+        grid,
+        sname,
+        companion?.output?.scale,
+      );
       return { cube, base: { name: baseName, niftiFile: baseImage }, warning, channels };
     }
     if (first === mrs) throw new Error(`${sname}: ${first.name} has no NIfTI-MRS spectral axis`);

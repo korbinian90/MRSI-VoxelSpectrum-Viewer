@@ -104,7 +104,7 @@ const isNifti = (f: File) => f.name.endsWith(".nii") || f.name.endsWith(".nii.gz
  * Parameters.mat, pipeline NIfTI spectra without the sidecars of their ppm axis.
  */
 export function missingParts(g: ClassifiedStudy): string[] {
-  const out: string[] = [];
+  const out = (g.runRecords ?? []).flatMap((r) => r.problem ?? []);
   const maps = g.maps.size > 0;
   const anatomical = g.anatomicals.size > 0;
   if (g.spectra.size === 0 && g.lcmodelCoords.length === 0 && (maps || anatomical)) {

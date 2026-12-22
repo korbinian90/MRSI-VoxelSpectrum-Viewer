@@ -5,9 +5,8 @@
 
 import { applyAffine, nearestVoxel, type Vec3 } from "../ingest/affine";
 import type { FieldMap } from "../ingest/b0Display";
-import type { ImageSource } from "../ingest/imageNifti";
 import type { LcmodelStudyLoad, LcmodelVoxelQuality } from "../ingest/lcmodelStudy";
-import { inferVariant, UNCERTAINTY_UNDEFINED_PERCENT } from "../ingest/map";
+import { inferVariant, type MapUnits, UNCERTAINTY_UNDEFINED_PERCENT } from "../ingest/map";
 import { pickedCubeVoxel, type Pick } from "../ingest/seriesVoxel";
 import type { GridGeometry } from "../ingest/spectra";
 import { DICOM_TWIN, isMeasuredMap, stripDicomTwin } from "../ingest/variants";
@@ -98,7 +97,9 @@ export function qcSource(shown: string | null, sources: readonly MapSource[]): M
 /** A map read for the table, with what sets its units. */
 export interface QcMapRead {
   field: FieldMap;
-  source: ImageSource;
+  source: MapUnits;
+  /** The unit of a map with recorded units, when it has one to show. */
+  unit?: string;
   /** The map comes from a Part1 run's map folder. */
   byFolder: boolean;
 }
@@ -127,8 +128,9 @@ export interface QcValue {
 
 /**
  * How a stored value of map `name` reads: shown = stored / `per`, in `unit`.
- * CRLB and SD maps are in percent in a Part1 run and in LCModel's MINC maps.
- * The pipeline's own uncertainty maps stay as stored, without a unit: on a
+ * CRLB and SD maps are in percent in a Part1 run and in LCModel's MINC maps, and
+ * in the unit of the run's record where there is one. Without a record
+ * the pipeline's own uncertainty maps stay as stored, without a unit: on a
  * phantom their values barely follow the amplitude, as an absolute SD would,
  * and nothing in the files names their units. A ratio takes its units as the
  * map window does (ratioMapScale).
@@ -142,6 +144,7 @@ export function qcUnit(
   switch (quantity) {
     case "crlb":
     case "sd":
+      if (source === "recorded") return { per: 1, unit: read.unit ?? "" };
       return { per: 1, unit: byFolder || source === "minc" ? "%" : "" };
     case "ratio": {
       const median = frameStats(read.field.hz, 0, read.field.hz.length).median;

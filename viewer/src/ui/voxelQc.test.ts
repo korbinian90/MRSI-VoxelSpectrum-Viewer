@@ -114,6 +114,9 @@ describe("qcUnit", () => {
   });
 
   it("gives SD a unit only where it is known to be percent", () => {
+    expect(qcUnit("crlb", "NAA_crlb", { ...read(field([1]), "recorded"), unit: "%" })).toEqual({ per: 1, unit: "%" });
+    // Recorded ratios are plain whatever their median.
+    expect(qcUnit("ratio", "NAA_tCr", read(field([140, 150, 130, 0]), "recorded")).per).toBe(1);
     expect(qcUnit("sd", "NAA_sd", read(field([1]), "nifti", true)).unit).toBe("%");
     expect(qcUnit("sd", "NAA_sd", read(field([1]), "nifti")).unit).toBe("");
   });

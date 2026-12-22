@@ -179,7 +179,7 @@
   <ViewCaption
     source={source.label}
     label={pair.name !== null ? pair.label : null}
-    value={overlay && crosshairMm ? fmtMapReading(value, overlay.name) : null}
+    value={overlay && crosshairMm ? fmtMapReading(value, overlay.name, overlay.unit) : null}
   />
   {#if note}<p class="view-note">{note}</p>{/if}
 </div>
