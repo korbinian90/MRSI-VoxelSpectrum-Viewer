@@ -85,7 +85,7 @@ describe("studyProvenance", () => {
     const rec = await studyProvenance(g, "L2", "phive", []);
     expect(rec.source).toBe("name");
     expect(rec.flags.waterLipidRemoval).toBe("L2");
-    expect(rec.flags.fitter).toBe("dlfit");
+    expect(rec.flags.fitter).toBe("PHIVE");
   });
 
   it("takes the pipeline version from a map of the variant, not the scanner's spectra comment", async () => {

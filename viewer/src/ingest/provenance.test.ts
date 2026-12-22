@@ -126,13 +126,13 @@ describe("fromNiftiMrs", () => {
       "Brain masking",
     ]);
     expect(r.steps[0]).toMatchObject({ program: "deepMRSI", version: "0.1" });
-    expect(r.steps[2].details).toBe("gpufit, 7T basis set");
+    expect(r.steps[2].details).toBe("SpatialRegu, 7T basis set");
   });
 
   it("derives the flags the step list states", () => {
     const { flags } = fromNiftiMrs(ECODE44);
     expect(flags.b0Corrected).toBe(true);
-    expect(flags.fitter).toBe("gpufit");
+    expect(flags.fitter).toBe("SpatialRegu");
     expect(flags.basis).toBe("7T");
     expect(flags.pipelineVersion).toBe("deepMRSI 0.1");
     // No suppression step in the list: the header does not say either way.
@@ -158,14 +158,65 @@ describe("fromNiftiMrs", () => {
   });
 });
 
+// Current builds write phive and spatialregu; earlier ones wrote dlfit and gpufit.
+const FITTER_NAMES = [
+  ["phive", "PHIVE"],
+  ["dlfit", "PHIVE"],
+  ["PHIVE", "PHIVE"],
+  ["spatialregu", "SpatialRegu"],
+  ["gpufit", "SpatialRegu"],
+  ["SpatialRegu", "SpatialRegu"],
+];
+
+describe("fitter names in the records", () => {
+  it.each(FITTER_NAMES)("reads a %s step as %s", (name, outward) => {
+    const { flags, steps } = fromNiftiMrs({
+      processingApplied: [{ Method: "Spectral fitting", Details: `${name}, 7T basis set` }],
+    });
+    expect(steps[0].details).toBe(`${outward}, 7T basis set`);
+    expect(flags).toMatchObject({ fitter: outward, basis: "7T" });
+  });
+
+  it.each(FITTER_NAMES)("reads fitting_resolved %s as %s", (name, outward) => {
+    expect(fromMetaJson({ settings: { fitting_resolved: name } }).flags.fitter).toBe(outward);
+  });
+
+  it("shows one name for a study with gpufit in its steps and spatialregu in its settings", () => {
+    const processingApplied = [{ Method: "Spectral fitting", Details: "gpufit, 7T basis set" }];
+    const metaJson = {
+      ProcessingApplied: processingApplied,
+      settings: { fitting_resolved: "spatialregu", spatialregu_basis: "7T" },
+    };
+    for (const niftiMrs of [null, { processingApplied }]) {
+      const { flags, steps } = buildProvenance({ metaJson, niftiMrs });
+      expect(flags).toMatchObject({ fitter: "SpatialRegu", basis: "7T" });
+      expect(steps[0].details).toBe("SpatialRegu, 7T basis set");
+    }
+  });
+
+  it("keeps a skipped fit and a run of both fitters", () => {
+    expect(fromMetaJson({ settings: { fitting_resolved: "off" } }).flags.fitter).toBe("none");
+    expect(fromMetaJson({ settings: { fitting_resolved: "both" } }).flags.fitter).toBe("both");
+  });
+});
+
 describe("fromMetaJson", () => {
+  it.each(["spatialregu_basis", "gpufit_basis"])("reads the basis set from %s on its own", (key) => {
+    expect(fromMetaJson({ settings: { [key]: "7T" } }).flags.basis).toBe("7T");
+  });
+
+  it("prefers spatialregu_basis where both spellings are present", () => {
+    const settings = { gpufit_basis: "3T", spatialregu_basis: "7T" };
+    expect(fromMetaJson({ settings }).flags.basis).toBe("7T");
+  });
+
   it("takes the flags from the resolved settings", () => {
     const { flags, steps } = fromMetaJson(META_JSON);
     expect(steps).toHaveLength(4);
     expect(flags).toEqual({
       b0Corrected: true,
       waterLipidRemoval: "none",
-      fitter: "gpufit",
+      fitter: "SpatialRegu",
       basis: "7T",
       pipelineVersion: "deepMRSI 0.1",
       sourceFile: "example_csi.dat",
@@ -375,12 +426,12 @@ describe("fromNames", () => {
       waterLipidRemoval: "WALRUS",
     });
     expect(fromNames(["Spectra_L2", "NAA_L2"]).flags.waterLipidRemoval).toBe("L2");
-    expect(fromNames([`NAA_sd_${w}_spreg`]).flags.fitter).toBe("gpufit");
-    expect(fromNames([`NAA/tCr_${w}_phive`]).flags.fitter).toBe("dlfit");
+    expect(fromNames([`NAA_sd_${w}_spreg`]).flags.fitter).toBe("SpatialRegu");
+    expect(fromNames([`NAA/tCr_${w}_phive`]).flags.fitter).toBe("PHIVE");
   });
 
-  it("takes an SD map for gpufit, which alone writes one", () => {
-    expect(fromNames(["NAA_walrus", "NAA_sd_walrus"]).flags.fitter).toBe("gpufit");
+  it("takes an SD map for SpatialRegu, which alone writes one", () => {
+    expect(fromNames(["NAA_walrus", "NAA_sd_walrus"]).flags.fitter).toBe("SpatialRegu");
     expect(fromNames(["NAA_walrus", "NAA_crlb_walrus"]).flags.fitter).toBeUndefined();
   });
 

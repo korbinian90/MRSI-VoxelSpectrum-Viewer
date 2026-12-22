@@ -1,14 +1,12 @@
-// Outward names of the pipeline's components. The records the pipeline writes
-// (meta.json, NIfTI-MRS headers, series names) use the internal names; the
-// provenance panel shows the outward name first and the internal one in
-// parentheses. This table is the one place to change a name.
+// Outward names of the pipeline's components. The provenance panel shows the
+// outward name first and the internal one the records use in parentheses. The
+// fitters are not listed here: their names are outward once a record is read
+// (FITTERS in ingest/variants.ts).
 
 import type { ProcessingStep } from "../ingest/provenance";
-import { FITTERS } from "../ingest/variants";
 
 /** Internal token -> outward name. */
 export const OUTWARD_NAMES: Record<string, string> = {
-  ...Object.fromEntries(Object.values(FITTERS).map((f) => [f.internal, f.outward])),
   MUSICAL: "iMUSICAL",
 };
 
@@ -19,7 +17,7 @@ export const OUTWARD_METHODS: Record<string, string> = {
   "Water and lipid removal": "WALRUS",
 };
 
-/** "gpufit" -> "SpatialRegu (gpufit)"; anything unknown passes through. */
+/** "MUSICAL" -> "iMUSICAL (MUSICAL)"; anything unknown passes through. */
 export function outwardName(internal: string): string {
   const outward = OUTWARD_NAMES[internal];
   return outward ? `${outward} (${internal})` : internal;

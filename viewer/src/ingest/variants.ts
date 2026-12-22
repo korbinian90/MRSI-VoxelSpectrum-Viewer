@@ -41,12 +41,22 @@ export const DEEP_FITTERS: readonly DeepFitter[] = ["phive", "spreg"];
 /** Canonical order, which is also the default preference. */
 export const FITTER_ORDER: readonly Fitter[] = [...DEEP_FITTERS, "lcmodel"];
 
-/** Each deep fitter's internal name, as the pipeline's records spell it, and its
- *  outward name. */
-export const FITTERS: Record<DeepFitter, { internal: string; outward: string }> = {
-  phive: { internal: "dlfit", outward: "PHIVE" },
-  spreg: { internal: "gpufit", outward: "SpatialRegu" },
+/** Each deep fitter's outward name and the names the pipeline's settings and step
+ *  records use for it, current name first. */
+export const FITTERS: Record<DeepFitter, { recorded: readonly string[]; outward: string }> = {
+  phive: { recorded: ["phive", "dlfit"], outward: "PHIVE" },
+  spreg: { recorded: ["spatialregu", "gpufit"], outward: "SpatialRegu" },
 };
+
+const RECORDED_FITTERS = new Map(
+  Object.values(FITTERS).flatMap((f) => f.recorded.map((name) => [name, f.outward] as const)),
+);
+const RECORDED_FITTER = new RegExp(`\\b(?:${[...RECORDED_FITTERS.keys()].join("|")})\\b`, "g");
+
+/** `text` with every recorded fitter name in its outward form. */
+export function outwardFitters(text: string): string {
+  return text.replace(RECORDED_FITTER, (name) => RECORDED_FITTERS.get(name) ?? name);
+}
 
 /** The outward name of each fitter token, the label the viewer shows. */
 export const FITTER_LABELS: Record<Fitter, string> = {

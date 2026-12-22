@@ -12,7 +12,8 @@
 // What no source recorded is listed in `notRecorded`, so the UI can say so
 // instead of guessing. Each DICOM series records its own steps, so those are
 // also kept per series, grouped where series share one record. Records that
-// name WALRUS by its former name WALINET read as WALRUS.
+// name WALRUS by its former name WALINET read as WALRUS, and every recorded name
+// of a fitter reads as its outward name.
 
 import {
   basisWords,
@@ -21,7 +22,7 @@ import {
   type HistoryStep,
   type ParsedHistory,
 } from "./processingHistory";
-import { DEEP_FITTERS, FITTERS, type Variant } from "./variants";
+import { DEEP_FITTERS, FITTERS, outwardFitters, type Variant } from "./variants";
 import type { ConcentrationProvenance } from "./waterScaling";
 
 export type ProvenanceSource = "nifti-mrs" | "meta.json" | "dicom" | "name";
@@ -152,7 +153,7 @@ function stepsFromNiftiMrs(list: unknown): ProcessingStep[] {
       method,
       program: str(s.Program),
       version: str(s.Version),
-      details: details && currentStepNames(details),
+      details: details && outwardFitters(currentStepNames(details)),
       time: str(s.Time),
     });
   }
@@ -168,7 +169,7 @@ function flagsFromSteps(steps: ProcessingStep[]): ProvenanceFlags {
     else if (m === "water and lipid removal" || m === "lipid suppression") {
       flags.waterLipidRemoval = s.details ?? s.method;
     } else if (m === "spectral fitting" && s.details) {
-      // "gpufit, 7T basis set" as the pipeline writes it.
+      // "SpatialRegu, 7T basis set", the fitter in its outward form.
       const [fitter, basis] = s.details.split(",").map((t) => t.trim());
       flags.fitter = fitter || undefined;
       if (basis) flags.basis = basis.replace(/\s*basis set$/i, "");
@@ -215,8 +216,9 @@ export function fromMetaJson(meta: unknown): SourceRecord {
   }
 
   const fitter = str(settings.fitting_resolved);
-  if (fitter) flags.fitter = fitter === "off" ? "none" : fitter;
-  const basis = str(settings.gpufit_basis);
+  if (fitter) flags.fitter = fitter === "off" ? "none" : outwardFitters(fitter);
+  // Studies from before the rename carry the gpufit spelling of this key.
+  const basis = str(settings.spatialregu_basis) ?? str(settings.gpufit_basis);
   if (basis) flags.basis = basis;
 
   const version = str(m.SoftwareVersions) ?? str(m.deep_crt_mrsi_version);
@@ -316,9 +318,9 @@ export function fromNames(names: string[] | undefined): SourceRecord {
   else if (has(/_L2(?:_|$)/)) flags.waterLipidRemoval = "L2";
   else flags.waterLipidRemoval = "none";
   const fitter = DEEP_FITTERS.find((f) => has(new RegExp(`_${f}(?:_|$)`)));
-  if (fitter) flags.fitter = FITTERS[fitter].internal;
+  if (fitter) flags.fitter = FITTERS[fitter].outward;
   // Only SpatialRegu writes a posterior SD; a CRLB can come from either fitter.
-  else if (has(/_sd(?:_|$)/)) flags.fitter = FITTERS.spreg.internal;
+  else if (has(/_sd(?:_|$)/)) flags.fitter = FITTERS.spreg.outward;
   return { steps: [], flags };
 }
 

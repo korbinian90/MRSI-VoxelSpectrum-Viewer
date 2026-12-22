@@ -6,7 +6,7 @@
   // Renders nothing when no source said anything.
   import { describeStep, originWords } from "../ingest/processingHistory";
   import { hasProvenance, PROVENANCE_SOURCE_LABELS, type ProvenanceRecord } from "../ingest/provenance";
-  import { outwardName, stepDisplay } from "./outwardNames";
+  import { stepDisplay } from "./outwardNames";
 
   let { record }: { record: ProvenanceRecord | null } = $props();
 
@@ -36,7 +36,7 @@
     if (series.length === 0) {
       if (f.b0Corrected !== undefined) rows.push(["B0 correction", f.b0Corrected ? "yes" : "no"]);
       if (f.waterLipidRemoval) rows.push(["Water and lipid removal", f.waterLipidRemoval]);
-      if (f.fitter) rows.push(["Fitter", outwardName(f.fitter)]);
+      if (f.fitter) rows.push(["Fitter", f.fitter]);
       if (f.basis) rows.push(["Basis set", f.basis]);
     }
     // sharedVersion is null when series disagree, "" when none carries one.
