@@ -544,6 +544,10 @@ algorithms from fsleyes-plugin-mrs, distributed under the BSD 3-Clause License
 The upstream license is reproduced verbatim in LICENSE.fsleyes-plugin-mrs and the
 porting provenance is documented in PORTING.md (both shipped in this package).
 
+The "harmonics" mesh shader is ported from Surf Ice's default shader,
+distributed under the BSD 2-Clause License above (Copyright (c) 2010, Martins
+Upitis).
+
 LICENSE.fsleyes-plugin-mrs:
 
 BSD 3-Clause License
