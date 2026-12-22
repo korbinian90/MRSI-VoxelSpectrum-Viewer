@@ -206,6 +206,10 @@
       isRadiological: radiological,
       // A file dropped on the canvas is the parent's to handle (an ROI mask).
       isDragDropEnabled: false,
+      // H/J/K/L and Ctrl+U/D move the crosshair or turn the render, A and C set clip planes.
+      isKeyboardShortcutEnabled: true,
+      // The spectrum has its own panel: no graph of NiiVue's for an MRSI volume shown.
+      isGraphVisible: false,
     });
     nv = view;
     view.isColorbarVisible = colorbar;

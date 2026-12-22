@@ -16,8 +16,8 @@ Production dependencies of this application (from `viewer/package-lock.json`). T
 | @jridgewell/sourcemap-codec | 1.6.0 | MIT |
 | @jridgewell/trace-mapping | 0.3.31 | MIT |
 | @niivue/dcm2niix | 1.3.20260724 | BSD-2-Clause |
-| @niivue/niivue | 1.0.0-rc.267 | BSD-2-Clause |
-| @niivue/uikit | 1.0.0-rc.253 | BSD-2-Clause |
+| @niivue/niivue | 1.0.0-rc.313 | BSD-2-Clause |
+| @niivue/uikit | 1.0.0-rc.259 | BSD-2-Clause |
 | @sveltejs/acorn-typescript | 1.0.13 | MIT |
 | @types/estree | 1.0.9 | MIT |
 | @webgpu/types | 0.1.74 | BSD-3-Clause |
@@ -502,7 +502,7 @@ SOFTWARE.
 
 _No licence file shipped in the package; licence as declared above._
 
-### @niivue/niivue 1.0.0-rc.17 (BSD-2-Clause)
+### @niivue/niivue 1.0.0-rc.313 (BSD-2-Clause)
 
 Source: https://github.com/niivue/niivue
 
@@ -543,6 +543,10 @@ algorithms from fsleyes-plugin-mrs, distributed under the BSD 3-Clause License
 (Copyright (c) 2021, William Clarke, University of Oxford. All rights reserved).
 The upstream license is reproduced verbatim in LICENSE.fsleyes-plugin-mrs and the
 porting provenance is documented in PORTING.md (both shipped in this package).
+
+The "harmonics" mesh shader is ported from Surf Ice's default shader,
+distributed under the BSD 2-Clause License above (Copyright (c) 2010, Martins
+Upitis).
 
 LICENSE.fsleyes-plugin-mrs:
 
