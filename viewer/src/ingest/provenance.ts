@@ -24,7 +24,7 @@ import {
   type ParsedHistory,
 } from "./processingHistory";
 import type { RunOutput, RunRecord } from "./runRecord";
-import { DEEP_FITTERS, FITTERS, outwardFitters, type Variant } from "./variants";
+import { DEEP_FITTERS, FITTERS, outwardFitters, VARIANT_LABELS, variantIn, type Variant } from "./variants";
 import type { ConcentrationProvenance } from "./waterScaling";
 
 export type ProvenanceSource = "run.json" | "nifti-mrs" | "meta.json" | "dicom" | "name";
@@ -263,6 +263,12 @@ const STEP_NAMES: Record<string, string> = {
 const words = (key: string) => key.replace(/_/g, " ");
 const shown = (v: unknown) => (typeof v === "object" ? JSON.stringify(v) : String(v));
 
+/** The suppression the outputs are named by, for a run whose record of the step is per repetition. */
+function suppressionOf(outputs: RunOutput[]): string | undefined {
+  const v = outputs.map((o) => variantIn(o.arrayName)).find((x) => x !== "raw");
+  return v && VARIANT_LABELS[v];
+}
+
 /** What a run.json says of `outputs`, files of one repetition and one suppression and
  *  fitter: the steps they went through, with the warnings on those, and the settings. */
 export function fromRunRecord(
@@ -293,7 +299,10 @@ export function fromRunRecord(
     const model = str(removal?.model);
     if (!ids.has("water_lipid_removal")) flags.waterLipidRemoval = "none";
     else
-      flags.waterLipidRemoval = [method(removal ?? {}) || "applied", model && `model ${model}`]
+      flags.waterLipidRemoval = [
+        method(removal ?? {}) || suppressionOf(outputs) || "applied",
+        model && `model ${model}`,
+      ]
         .filter(Boolean)
         .join(" ");
     const fitters = new Set(outputs.flatMap((o) => (o.fitter ? [FITTERS[o.fitter].outward] : [])));

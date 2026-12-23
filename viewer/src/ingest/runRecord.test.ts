@@ -92,14 +92,19 @@ describe("a run with a run.json", () => {
     ];
     const r = parseRunRecord({ schema: "deep-crt-mrsi-run", schema_version: "1.7", outputs })!;
     expect(r.problem).toBeUndefined();
-    expect(r.outputs.map((o) => o.arrayName)).toEqual(["SNR_walrus", "NAA", "b"]);
+    expect(r.outputs.map((o) => o.arrayName)).toEqual(["SNR_walrus", "a", "b"]);
     const mM = { ...outputs[1], suppression: "walrus" };
-    const twice = parseRunRecord({
-      schema: "deep-crt-mrsi-run",
-      schema_version: "1.0",
-      outputs: [mM, { ...mM, path: "rep_1/NAA_mM.nii", name: "NAA_mM" }],
-    })!;
-    expect(twice.outputs.map((o) => o.arrayName)).toEqual(["NAA_walrus", "NAA_mM_walrus"]);
+    const names = (rows: Record<string, unknown>[]) =>
+      parseRunRecord({ schema: "deep-crt-mrsi-run", schema_version: "1.0", outputs: rows })!.outputs.map(
+        (o) => o.arrayName,
+      );
+    const naa = { ...mM, path: "rep_1/NAA.nii", name: "NAA" };
+    const molal = { ...mM, path: "rep_1/NAA_mM.nii", name: "NAA_mM" };
+    expect(names([naa, molal])).toEqual(["NAA_walrus", "NAA_mM_walrus"]);
+    expect(names([molal, naa])).toEqual(["NAA_mM_walrus", "NAA_walrus"]);
+    // Names that differ only by a suffix the grammar strips, and names that do not differ.
+    expect(new Set(names([naa, { ...naa, path: "rep_1/NAA_phive.nii", name: "NAA_phive" }])).size).toBe(2);
+    expect(new Set(names([naa, { ...naa, path: "rep_1/x/NAA.nii" }])).size).toBe(2);
   });
 
   it("takes files of the folder that the record does not list by their names", async () => {
@@ -177,6 +182,20 @@ describe("parts of a run chosen on their own", () => {
     const record = loose(file("run.json", JSON.stringify({ ...json, outputs })));
     const h = await only([record, loose(files.find((f) => f.name === "NAA.nii")!)]);
     expect(h.maps.get("NAA")![0].output).toBeUndefined();
+  });
+
+  it("leaves the repetition of a loose file open beside one repetition's own file", async () => {
+    const [record, naa] = [files[0], files.find((f) => f.webkitRelativePath === "out/rep_1/maps/NAA.nii")!];
+    const copy = loose(naa);
+    const cfs = await classify([record, naa, copy]);
+    expect(cfs.find((cf) => cf.file === naa)?.output?.repetition).toBe(1);
+    expect(cfs.find((cf) => cf.file === copy)?.output).toMatchObject({ scale: 0.001, repetition: undefined });
+  });
+
+  it("names the suppression where the repetition is open", async () => {
+    const names = ["run.json", "Spectra_walrus.mrs.nii.gz"];
+    const g = await only(names.map((n) => loose(files.find((f) => f.name === n)!)));
+    expect((await studyProvenance(g, "walrus", null, []))!.flags.waterLipidRemoval).toBe("WALRUS");
   });
 
   it("leaves another study's files of the same names alone beside a whole run", async () => {

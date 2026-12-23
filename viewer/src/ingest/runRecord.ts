@@ -107,33 +107,41 @@ function readOutputs(json: Json): RunOutput[] {
     return path && KINDS.includes(o.kind as string) && !path.startsWith("/") && !path.split("/").includes("..");
   });
   const severalFitters = new Set(rows.map((o) => str(o.fitter)).filter(Boolean)).size > 1;
-  const taken = new Set<string>();
-  return rows.map((o) => {
+  const names = rows.map((o) => {
     const path = str(o.path)!;
-    const name =
-      str(o.name) ??
-      path
-        .split("/")
-        .pop()!
-        .replace(/(?:\.mrs)?\.nii(?:\.gz)?$/, "");
-    // Two files of one repetition never share a series: the second goes by its own name.
-    let arrayName = seriesName(o, name, severalFitters);
-    const key = (n: string) => `${o.repetition}|${o.kind}|${n}`;
-    if (taken.has(key(arrayName))) arrayName = seriesName({ ...o, quantity: undefined }, name, severalFitters);
-    taken.add(key(arrayName));
-    return {
-      path,
-      arrayName,
-      kind: o.kind as RunFileKind,
-      repetition: num(o.repetition),
-      quantity: str(o.quantity),
-      unit: str(o.unit),
-      scale: num(o.scale) ?? 1,
-      fitter: FITTER_OF.get(str(o.fitter) ?? ""),
-      acquiredPoints: num(o.acquired_points),
-      steps: Array.isArray(o.steps) ? o.steps.filter((s): s is string => typeof s === "string") : [],
-    };
+    const stem = path.replace(/(?:\.mrs)?\.nii(?:\.gz)?$/, "");
+    const name = str(o.name) ?? stem.split("/").pop()!;
+    // From the shared vocabulary to what is the file's own.
+    return [
+      seriesName(o, name, severalFitters),
+      seriesName({ ...o, quantity: undefined }, name, severalFitters),
+      name,
+      stem,
+    ];
   });
+  // Two files of one repetition never share a series: they go by their own names.
+  const level = rows.map(() => 0);
+  const key = (i: number) => `${rows[i].repetition}|${rows[i].kind}|${names[i][level[i]]}`;
+  for (let step = 1; step < 4; step++) {
+    const count = new Map<string, number>();
+    rows.forEach((_, i) => count.set(key(i), (count.get(key(i)) ?? 0) + 1));
+    const shared = rows.map((_, i) => count.get(key(i))! > 1);
+    shared.forEach((s, i) => {
+      if (s) level[i] = Math.max(level[i], step);
+    });
+  }
+  return rows.map((o, i) => ({
+    path: str(o.path)!,
+    arrayName: names[i][level[i]],
+    kind: o.kind as RunFileKind,
+    repetition: num(o.repetition),
+    quantity: str(o.quantity),
+    unit: str(o.unit),
+    scale: num(o.scale) ?? 1,
+    fitter: FITTER_OF.get(str(o.fitter) ?? ""),
+    acquiredPoints: num(o.acquired_points),
+    steps: Array.isArray(o.steps) ? o.steps.filter((s): s is string => typeof s === "string") : [],
+  }));
 }
 
 /** A parsed JSON file as a run record; null when it is none. */
@@ -267,8 +275,9 @@ export async function runMembers(files: File[]): Promise<Map<File, RunMember>> {
     for (const f of files) {
       if (members.has(f)) continue;
       const path = pathOf(f);
-      const fits = record.outputs.filter((o) => !found.has(o) && endsIn(o.path, path));
-      const output = agreed(fits);
+      // A repetition whose file was given by path still counts: it may be this one's too.
+      const fits = record.outputs.filter((o) => endsIn(o.path, path));
+      const output = fits.some((o) => !found.has(o)) ? agreed(fits) : undefined;
       if (output) members.set(f, { dir, output, run: record });
     }
   }
