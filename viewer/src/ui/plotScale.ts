@@ -3,6 +3,12 @@
 
 import type { SeriesItem } from "./spectrumSeries";
 
+/** The points `at` of a ppm axis that hold a series' own samples. */
+export interface AxisSamples {
+  ppm: Float32Array;
+  at: Int32Array;
+}
+
 /** A checked series at the picked voxel, complex and on the plot's ppm axis.
  *  A residual holds its input in `re` / `im` and its fit in `fitRe` / `fitIm`.
  *  `calibration` puts a fitter's series onto the amplitude scale of its
@@ -14,6 +20,10 @@ export interface VoxelTrace {
   fitRe?: Float32Array;
   fitIm?: Float32Array;
   calibration: number;
+  /** The plot's axis and its points that are samples of `re` / `im`, where the
+   *  axis has others between them; `fitSamples` the same for the fit. */
+  samples?: AxisSamples;
+  fitSamples?: AxisSamples;
   /** Appended to the legend label, e.g. how a region's mean was taken. */
   labelSuffix?: string;
 }

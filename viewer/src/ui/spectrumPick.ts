@@ -15,11 +15,11 @@ import {
 } from "../ingest/b0Display";
 import { DEUTERIUM_PEAKS, type Nucleus } from "../ingest/nucleus";
 import { pickedCubeVoxel, voxelInSeries, type Pick } from "../ingest/seriesVoxel";
-import { ppmAxis, resampleOntoPpm, type GridGeometry, type SpectraCube } from "../ingest/spectra";
+import { jointAxis, ppmAxis, resampleOntoPpm, samplesOn, type GridGeometry, type SpectraCube } from "../ingest/spectra";
 import { activePpmRange, rotatedProjection } from "../ingest/spectralMath";
 import { peakIntegrals } from "../ingest/timeCourse";
 import { FITTER_LABELS, VARIANT_LABELS } from "../ingest/variants";
-import type { VoxelTrace } from "./plotScale";
+import type { AxisSamples, VoxelTrace } from "./plotScale";
 import { referenceSeries, type SeriesItem } from "./spectrumSeries";
 
 export type Complex = { real: Float32Array; imag: Float32Array };
@@ -127,6 +127,11 @@ export interface ReadPlan {
   groups: Map<string, { full: SpectraCube; window: SpectraCube; label: string }>;
   /** The full spectra the display B0 correction shifts. */
   b0Cubes: SpectraCube[];
+  /** The ppm axis every series is put on: the reference's samples, and those of
+   *  the others where they lie on another grid. */
+  axis: Float32Array;
+  /** Per series that has samples on part of the axis only: those points. */
+  samples: Map<string, AxisSamples>;
 }
 
 /** The plan for reading the checked series, or null when nothing is checked. */
@@ -157,7 +162,21 @@ export function planRead(s: PickState): ReadPlan | null {
   }
   // The display B0 correction shifts each uncorrected full spectrum drawn,
   // also where a residual is taken from it.
-  return { on, ref, refCube, groups, b0Cubes: s.b0Cubes() };
+  const names = new Set(on.flatMap((item) => (item.input ? [item.cube, item.input] : [item.cube])));
+  const drawn = [...names].flatMap((n) => {
+    const cube = s.cubes().get(n);
+    return cube ? [[n, cube] as const] : [];
+  });
+  const axis = jointAxis(
+    refCube,
+    drawn.map(([, c]) => c),
+  );
+  const samples: ReadPlan["samples"] = new Map();
+  for (const [n, c] of drawn) {
+    const at = samplesOn(c, axis);
+    if (at.length < axis.length) samples.set(n, { ppm: axis, at });
+  }
+  return { on, ref, refCube, groups, b0Cubes: s.b0Cubes(), axis, samples };
 }
 
 /** Each fitter group's calibration factor, 1 where none could be taken (with a note). */
@@ -189,7 +208,7 @@ export interface VoxelRead {
 /**
  * Read every checked series at reference voxel `idx`: each at the voxel that
  * shows the same place, B0-shifted where the display correction applies, on
- * the reference's ppm axis. Null once `current` says the read was superseded.
+ * the plan's ppm axis. Null once `current` says the read was superseded.
  */
 export async function tracesAt(
   plan: ReadPlan,
@@ -241,12 +260,12 @@ export async function tracesAt(
     if (v) shifted.set(b0Pairs[i][0].name, v);
   });
 
-  const ax = ppmAxis(refCube);
+  const ax = plan.axis;
   const onAxis = (name: string | undefined, v: Complex | null): Complex | null => {
     const cube = name ? s.cubes().get(name) : undefined;
     if (!name || !cube || !v) return null;
     const shown = shifted.get(name) ?? v;
-    return cube === refCube ? shown : resampleOntoPpm(shown, cube, ax);
+    return cube === refCube && ax.length === cube.shape[3] ? shown : resampleOntoPpm(shown, cube, ax);
   };
   const traces: VoxelTrace[] = [];
   on.forEach((item, i) => {
@@ -256,12 +275,21 @@ export async function tracesAt(
       const fit = onAxis(item.cube, v);
       const data = onAxis(item.input, input);
       if (fit && data) {
-        traces.push({ item, re: data.real, im: data.imag, fitRe: fit.real, fitIm: fit.imag, calibration: k });
+        traces.push({
+          item,
+          re: data.real,
+          im: data.imag,
+          fitRe: fit.real,
+          fitIm: fit.imag,
+          calibration: k,
+          samples: plan.samples.get(item.input!),
+          fitSamples: plan.samples.get(item.cube),
+        });
       }
       return;
     }
     const data = onAxis(item.cube, v);
-    if (data) traces.push({ item, re: data.real, im: data.imag, calibration: k });
+    if (data) traces.push({ item, re: data.real, im: data.imag, calibration: k, samples: plan.samples.get(item.cube) });
   });
   return { traces, b0Status: b0?.status ?? null, shifted: new Set(shifted.keys()), hz: b0?.hz ?? null };
 }
@@ -323,7 +351,7 @@ export async function readPick(
     if (!got) return;
     sink.notes([...notes]);
     sink.b0Status(got.b0Status);
-    const ax = ppmAxis(refCube);
+    const ax = plan.axis;
     sink.traces(ax, got.traces);
     // All repetitions of a series share its grid, so `idx` is the voxel in each.
     const reps = s.nucleus() === "2H" ? (s.seriesReps().get(ref.cube) ?? []) : [];

@@ -151,6 +151,7 @@
   import { channelOf, recordSeries } from "./ingest/channels";
   import { CARRIER_REFERENCE, DISPLAY_PPM, fieldStrengthT, studyNucleus } from "./ingest/nucleus";
   import { atRepetition, filesOfRepetition, repetitionFolder } from "./ingest/repetitions";
+  import { asStored, cutZeroFill, type ZeroFill } from "./ingest/zeroFill";
   import VersionBadge from "./ui/VersionBadge.svelte";
   import AddWarning from "./ui/AddWarning.svelte";
   import ToggleButton from "./ui/ToggleButton.svelte";
@@ -353,8 +354,15 @@
   /** The study's repetitions, in acquisition order: their `rep_<n>` or place
    *  in order; [null] for a static study. */
   let repKeys = $state.raw<(number | null)[]>([null]);
-  /** Each series' cube of every repetition; undefined where it has none. */
-  let seriesReps = $state.raw<Map<string, (SpectraCube | undefined)[]>>(new Map());
+  /** Each series' cube of every repetition as its files hold it; undefined where it has none. */
+  let storedReps = $state.raw<Map<string, (SpectraCube | undefined)[]>>(new Map());
+  /** The series whose FIDs end in zeros. */
+  let zeroFills = $state.raw<Map<string, ZeroFill>>(new Map());
+  /** Show those series without the zeros. */
+  let zeroFillRemoved = $state(true);
+  const cutReps = $derived(cutZeroFill(storedReps, zeroFills));
+  /** `storedReps` as shown. */
+  const seriesReps = $derived(zeroFillRemoved ? cutReps : storedReps);
   /** Seconds since the first repetition, per repetition, when the files say. */
   let repTimes = $state.raw<(number | null)[]>([]);
   let repWarnings = $state.raw<string[]>([]);
@@ -632,7 +640,9 @@
     Map<SpectraCube, { grid: GridGeometry | null; k: Promise<number | null> }>
   >();
 
-  function windowScaleOf(full: SpectraCube, window: SpectraCube): Promise<number | null> {
+  function windowScaleOf(shown: SpectraCube, window: SpectraCube): Promise<number | null> {
+    // From the spectrum as stored, so that the fitter series stay as they are without its zero-filling.
+    const full = asStored(shown);
     let byFull = windowScales.get(window);
     if (!byFull) windowScales.set(window, (byFull = new Map()));
     const grid = gridGeom;
@@ -953,7 +963,8 @@
     synthBases = [];
     lcmodelLoad = null;
     lcmodelUnused = 0;
-    seriesReps = new Map();
+    storedReps = new Map();
+    zeroFills = new Map();
     repKeys = [null];
     repTimes = [];
     repWarnings = [];
@@ -988,12 +999,13 @@
           lcmodelUnused = unused;
         },
         spectra: (s) => {
-          seriesReps = s.reps;
+          storedReps = s.reps;
+          zeroFills = s.fills;
           repKeys = s.keys;
           repTimes = s.times;
           repWarnings = s.warnings;
           synthBases = s.bases;
-          spectraCubes = s.cubes;
+          spectraCubes = atRepetition(seriesReps, 0);
           // MATCH PEAKS is a 1H control; a study of another nucleus does not offer it.
           if (studyNucleus(s.cubes.values()) !== "1H") matchPeaksOn = false;
           studyCentre = s.centre;
@@ -1279,6 +1291,11 @@
       const names = item.kind === "residual" && item.input ? [item.input, item.cube] : [item.cube];
       files[item.key] = names.flatMap((n) => seriesFilePaths(study, n, spectraCubes.get(n), rep));
       if (item.kind === "residual") notes[item.key] = "the fit subtracted from the spectrum it was fitted to";
+      const fill = zeroFillRemoved ? names.map((n) => zeroFills.get(n)).find((f) => f) : undefined;
+      if (fill) {
+        const cut = `the first ${fill.measured} of ${fill.stored} FID points of the spectrum; the rest is zero-filling`;
+        notes[item.key] = notes[item.key] ? `${notes[item.key]}; ${cut}` : cut;
+      }
     }
     return {
       files,
@@ -1315,6 +1332,14 @@
   const referenceCube = $derived.by((): SpectraCube | null => {
     const ref = referenceSeries(catalog, checkedSeries);
     return (ref && spectraCubes.get(ref.cube)) ?? null;
+  });
+
+  /** "840 of 1024", the measured and stored points of the zero-filled spectra on
+   *  screen; empty when none of them is, null when the study has none. */
+  const zeroFillLengths = $derived.by((): string | null => {
+    if (zeroFills.size === 0) return null;
+    const drawn = catalog.filter((s) => checkedSeries.has(s.key)).map((s) => zeroFills.get(s.cube));
+    return [...new Set(drawn.flatMap((f) => (f ? [`${f.measured} of ${f.stored}`] : [])))].join(", ");
   });
 
   /** The full spectra the display B0 correction would shift: the checked
@@ -1851,7 +1876,7 @@
 
   /** Spectra read voxel by voxel from their files (scanner DICOMs); slow over a network share. */
   const cubesOnDisk = $derived(
-    [...new Set([...seriesReps.values()].flat())].filter(
+    [...new Set([...storedReps.values()].flat())].filter(
       (c) => c !== undefined && !c.file.name.endsWith(".f32"),
     ) as SpectraCube[],
   );
@@ -1883,9 +1908,9 @@
       const done = new Map<SpectraCube, Promise<SpectraCube>>();
       const once = (c: SpectraCube) => done.get(c) ?? done.set(c, toMemory(c)).get(c)!;
       const next = new Map<string, (SpectraCube | undefined)[]>();
-      for (const [key, reps] of seriesReps) next.set(key, await Promise.all(reps.map((c) => c && once(c))));
-      seriesReps = next;
-      spectraCubes = atRepetition(next, repetition);
+      for (const [key, reps] of storedReps) next.set(key, await Promise.all(reps.map((c) => c && once(c))));
+      storedReps = next;
+      spectraCubes = atRepetition(seriesReps, repetition);
       voxelCache.clear();
       preloaded = true;
     } catch (e: unknown) {
@@ -1902,7 +1927,7 @@
     timeCourse = null;
   }
 
-  // The repetition on screen shows its cubes, and the pick is read from them.
+  // Another repetition has another B0Reference.
   $effect(() => {
     const k = repetition;
     untrack(() => {
@@ -1914,7 +1939,14 @@
           b0DisplayOn = false;
         }
       }
-      const next = atRepetition(seriesReps, k);
+    });
+  });
+
+  // The repetition on screen shows its cubes, with or without their zero-filling,
+  // and the pick is read from them.
+  $effect(() => {
+    const next = atRepetition(seriesReps, repetition);
+    untrack(() => {
       if (next.size === spectraCubes.size && [...next].every(([n, c]) => spectraCubes.get(n) === c)) return;
       spectraCubes = next;
       refreshSpectrum();
@@ -2878,6 +2910,8 @@
           bind:matchPeaksOn
           {matchable}
           onunzoom={() => (yZoom = null)}
+          {zeroFillLengths}
+          bind:zeroFillRemoved
           {b0DisplayOn}
           b0Offered={!!b0Source && b0Shiftable}
           b0Title={b0ToggleTitle}
