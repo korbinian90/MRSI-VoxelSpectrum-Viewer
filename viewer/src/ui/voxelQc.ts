@@ -156,9 +156,9 @@ export function qcUnit(
     case "mM":
       return { per: 1, unit: CONCENTRATION_UNITS[quantity].unit };
     case "linewidth":
-      return { per: 1, unit: /hz/i.test(name) ? "Hz" : /ppm/i.test(name) ? "ppm" : "" };
+      return { per: 1, unit: read.unit ?? (/hz/i.test(name) ? "Hz" : /ppm/i.test(name) ? "ppm" : "") };
     default:
-      return { per: 1, unit: "" };
+      return { per: 1, unit: read.unit ?? "" };
   }
 }
 

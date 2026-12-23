@@ -37,7 +37,7 @@ export interface RunOutput {
   /** Value in `unit` = value a NIfTI reader returns, header scaling included, times this. */
   scale: number;
   fitter?: DeepFitter;
-  /** Spectra: the points measured; the file may hold more. */
+  /** Full spectra: the points measured; the file may hold more. */
   acquiredPoints?: number;
   /** Ids of the processing steps the file went through. */
   steps: string[];
@@ -116,10 +116,10 @@ function readOutputs(json: Json): RunOutput[] {
         .split("/")
         .pop()!
         .replace(/(?:\.mrs)?\.nii(?:\.gz)?$/, "");
-    // Two files of one repetition never share a series: the second keeps its own name.
+    // Two files of one repetition never share a series: the second goes by its own name.
     let arrayName = seriesName(o, name, severalFitters);
     const key = (n: string) => `${o.repetition}|${o.kind}|${n}`;
-    if (taken.has(key(arrayName))) arrayName = name;
+    if (taken.has(key(arrayName))) arrayName = seriesName({ ...o, quantity: undefined }, name, severalFitters);
     taken.add(key(arrayName));
     return {
       path,
@@ -196,16 +196,25 @@ const endsIn = (path: string, tail: string) => path === tail || path.endsWith(`/
 
 /** Whether a path below the run folder is the run's: beside run.json, in a folder of
  *  its own there, or anywhere in rep_<n>/ and steps/. */
-function inRun(rel: string): boolean {
+function inRun(rel: string, dir: string): boolean {
   const folders = rel.split("/").slice(0, -1);
-  return folders.length < 2 || REPETITION.test(folders[0]) || folders[0] === "steps";
+  // Beside a run.json without a folder, anything may lie.
+  return (dir !== "" && folders.length < 2) || REPETITION.test(folders[0] ?? "") || folders[0] === "steps";
+}
+
+/** What outputs that all fit one file say of it: a name found in several repetitions
+ *  leaves the repetition open, and outputs that differ in more say nothing. */
+function agreed(fits: RunOutput[]): RunOutput | undefined {
+  if (fits.length < 2) return fits[0];
+  const open = fits.map((o) => ({ ...o, path: o.path.split("/").pop()!, repetition: undefined }));
+  return open.every((o) => JSON.stringify(o) === JSON.stringify(open[0])) ? open[0] : undefined;
 }
 
 /**
  * The files of `files` that belong to a run with a run.json, and what the record
  * says of each. A file below the folder of run.json is matched by its path. Parts
  * chosen on their own (the maps folder, loose files) are matched by the end of
- * their path when the selection holds exactly one run.
+ * their path when the selection holds exactly one run, to the outputs no path gave.
  */
 export async function runMembers(files: File[]): Promise<Map<File, RunMember>> {
   const members = new Map<File, RunMember>();
@@ -246,20 +255,21 @@ export async function runMembers(files: File[]): Promise<Map<File, RunMember>> {
     const path = pathOf(f);
     let dir: string | undefined = folderOf(path);
     while (dir && !runs.has(dir)) dir = folderOf(dir);
-    if (!dir) continue;
-    const rel = path.slice(dir.length + 1);
+    if (!runs.has(dir)) continue;
+    const rel = dir ? path.slice(dir.length + 1) : path;
     const output = byPath.get(dir)!.get(rel);
-    if (output || inRun(rel)) members.set(f, { ...known, dir, output, run: output && runs.get(dir) });
+    if (output || inRun(rel, dir)) members.set(f, { ...known, dir, output, run: output && runs.get(dir) });
   }
 
   if (runs.size === 1) {
     const [[dir, record]] = runs;
+    const found = new Set([...members.values()].map((m) => m.output));
     for (const f of files) {
       if (members.has(f)) continue;
       const path = pathOf(f);
-      const fits = record.outputs.filter((o) => endsIn(o.path, path));
-      // A name of several repetitions says which series it is, not which repetition.
-      if (fits.length > 0) members.set(f, { dir, output: fits[0], run: record });
+      const fits = record.outputs.filter((o) => !found.has(o) && endsIn(o.path, path));
+      const output = agreed(fits);
+      if (output) members.set(f, { dir, output, run: record });
     }
   }
 

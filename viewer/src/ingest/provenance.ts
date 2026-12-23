@@ -272,7 +272,7 @@ export function fromRunRecord(
   const j = record.json;
   const entries = (key: string): Json[] => (Array.isArray(j[key]) ? (j[key] as unknown[]).map(obj) : []);
   const ids = new Set(outputs.flatMap((o) => o.steps));
-  const repetition = outputs[0]?.repetition;
+  const repetition = outputs.find((o) => o.repetition !== undefined)?.repetition;
   const here = (e: Json) => typeof e.repetition !== "number" || e.repetition === repetition;
   const processing = entries("processing").filter((p) => ids.has(String(p.id)) && here(p));
   const method = (p: Json) => outwardFitters(currentStepNames((str(p.method) ?? "").replace(/^walrus$/, "WALRUS")));
@@ -296,8 +296,8 @@ export function fromRunRecord(
       flags.waterLipidRemoval = [method(removal ?? {}) || "applied", model && `model ${model}`]
         .filter(Boolean)
         .join(" ");
-    const fitter = outputs.find((o) => o.fitter)?.fitter;
-    flags.fitter = fitter ? FITTERS[fitter].outward : "none";
+    const fitters = new Set(outputs.flatMap((o) => (o.fitter ? [FITTERS[o.fitter].outward] : [])));
+    flags.fitter = [...fitters].join(", ") || "none";
     const mhz = processing.find((p) => String(p.id).startsWith("fit_"))?.basis_mhz;
     if (typeof mhz === "number") flags.basis = `${mhz} MHz`;
   }
@@ -308,7 +308,12 @@ export function fromRunRecord(
 
   const warnings = entries("warnings")
     .filter((w) => here(w) && (!str(w.step) || ids.has(String(w.step))))
-    .map((w) => [`${str(w.code)} (${words(str(w.outcome) ?? "")})`, str(w.message)].filter(Boolean).join(": "));
+    .map((w) => {
+      const outcome = str(w.outcome);
+      const head = [str(w.code), outcome && `(${words(outcome)})`].filter(Boolean).join(" ");
+      return [head, str(w.message)].filter(Boolean).join(": ");
+    })
+    .filter(Boolean);
   const settings = Object.entries(obj(j.settings)).flatMap(([name, v]): RunSetting[] => {
     const s = obj(v);
     if (s.value === undefined || s.value === null) return [];

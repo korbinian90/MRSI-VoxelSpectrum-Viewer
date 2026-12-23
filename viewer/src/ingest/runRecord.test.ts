@@ -93,6 +93,13 @@ describe("a run with a run.json", () => {
     const r = parseRunRecord({ schema: "deep-crt-mrsi-run", schema_version: "1.7", outputs })!;
     expect(r.problem).toBeUndefined();
     expect(r.outputs.map((o) => o.arrayName)).toEqual(["SNR_walrus", "NAA", "b"]);
+    const mM = { ...outputs[1], suppression: "walrus" };
+    const twice = parseRunRecord({
+      schema: "deep-crt-mrsi-run",
+      schema_version: "1.0",
+      outputs: [mM, { ...mM, path: "rep_1/NAA_mM.nii", name: "NAA_mM" }],
+    })!;
+    expect(twice.outputs.map((o) => o.arrayName)).toEqual(["NAA_walrus", "NAA_mM_walrus"]);
   });
 
   it("takes files of the folder that the record does not list by their names", async () => {
@@ -159,6 +166,32 @@ describe("parts of a run chosen on their own", () => {
     expect(series(group(whole[0].files).maps)).toEqual(MAPS);
   });
 
+  it("leaves the repetition open when a name fits several, and the file when they differ", async () => {
+    const g = await only([files[0], files.find((f) => f.name === "NAA.nii")!].map((f) => loose(f)));
+    expect(g.maps.get("NAA_walrus")![0].output).toMatchObject({ scale: 0.001, repetition: undefined });
+    const { json } = runFiles({ repetitions: 2 });
+    const outputs = (json.outputs as { repetition: number; scale: number }[]).map((o) => ({
+      ...o,
+      scale: o.scale * o.repetition,
+    }));
+    const record = loose(file("run.json", JSON.stringify({ ...json, outputs })));
+    const h = await only([record, loose(files.find((f) => f.name === "NAA.nii")!)]);
+    expect(h.maps.get("NAA")![0].output).toBeUndefined();
+  });
+
+  it("leaves another study's files of the same names alone beside a whole run", async () => {
+    const old = ["NAA.nii", "NAA_crlb.nii"].map((n) => file(`rep_1/maps/${n}`));
+    const cfs = await classify([...files, ...old]);
+    for (const f of old) expect(cfs.find((cf) => cf.file === f)?.output).toBeUndefined();
+  });
+
+  it("knows the hand-over files beside a loose run.json", async () => {
+    const inside = files.map((f) => loose(f, f.webkitRelativePath.replace(/^out\//, "")));
+    const g = await only([...inside, file("steps/mask.nii.gz"), file("steps/rep_1/csi.nii.gz")]);
+    expect(series(g.maps)).toEqual(MAPS);
+    expect(g.ignored).toBe(2);
+  });
+
   it("reads the files by their names until run.json is added", async () => {
     const before = await classify(files.slice(1));
     expect(before.find((cf) => cf.file.name === "NAA.nii")?.output).toBeUndefined();
@@ -166,7 +199,8 @@ describe("parts of a run chosen on their own", () => {
     expect(added.renamed).toBeGreaterThan(0);
     expect(series(group(added.files).maps)).toEqual(MAPS);
     // Classified again, nothing changes.
-    expect((await addToStudy(added.files, [file("x/T1.nii")])).renamed).toBe(0);
+    const copies = added.files.map((cf) => ({ ...cf, output: cf.output && { ...cf.output } }));
+    expect((await addToStudy(copies, [file("x/T1.nii")])).renamed).toBe(0);
   });
 });
 
@@ -257,6 +291,8 @@ describe("provenance from run.json", () => {
       "Spectral fitting",
     ]);
     expect(r.steps[3].details).toBe("SpatialRegu, basis mhz 297.22");
+    const both = await studyProvenance(g, "walrus", null, []);
+    expect(both.flags.fitter).toBe("PHIVE, SpatialRegu");
     expect(r.warnings).toEqual(["spatialregu-dwell-mismatch (input resized)"]);
     expect(r.settings).toEqual([
       { name: "walrus", value: "3T", source: "protocol" },

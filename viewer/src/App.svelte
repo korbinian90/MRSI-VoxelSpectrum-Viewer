@@ -1298,6 +1298,10 @@
     const first = studyGroup?.spectra.get(name)?.[0];
     // Part1 runs say so in Parameters.mat, which classify carried onto the files.
     if (first?.b0Corrected !== undefined) return { corrected: first.b0Corrected, basis: "record" as const };
+    const listed = first?.output ?? studyGroup?.niftiMrs.get(name)?.[0]?.output;
+    if (listed?.steps.length) {
+      return { corrected: listed.steps.includes("b0_correction"), basis: "record" as const };
+    }
     const mrs = studyGroup?.niftiMrs.get(name)?.[0]?.file;
     const [dicom, header] = await Promise.all([
       cachedDicomProvenance(first?.file),

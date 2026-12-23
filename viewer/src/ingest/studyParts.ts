@@ -47,8 +47,12 @@ export async function addToStudy(existing: ClassifiedFile[], added: File[]): Pro
     return true;
   });
   const all = await classify([...existing.map((cf) => cf.file), ...fresh]);
-  const changed = (a: ClassifiedFile, b: ClassifiedFile) =>
-    (Object.keys({ ...a, ...b }) as (keyof ClassifiedFile)[]).some((k) => a[k] !== b[k]);
+  // What a run.json says is compared by content: the page's state wraps the objects it holds.
+  const content = (cf: ClassifiedFile) => ({ ...cf, output: JSON.stringify(cf.output), runRecord: !!cf.runRecord });
+  const changed = (x: ClassifiedFile, y: ClassifiedFile) => {
+    const [a, b] = [content(x), content(y)];
+    return (Object.keys({ ...a, ...b }) as (keyof ClassifiedFile)[]).some((k) => a[k] !== b[k]);
+  };
   return {
     files: all,
     incoming: all.slice(existing.length).filter((cf) => cf.category !== "ignored"),

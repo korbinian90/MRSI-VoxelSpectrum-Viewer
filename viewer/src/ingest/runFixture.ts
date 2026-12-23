@@ -62,7 +62,7 @@ export function runFiles(spec: RunSpec = {}): { json: Record<string, unknown>; f
         kind: "spectrum",
         unit: "arbitrary",
         scale: 1,
-        acquired_points: 24,
+        ...(entry.quantity === "full" ? { acquired_points: 24 } : {}),
         ...entry,
       });
     };

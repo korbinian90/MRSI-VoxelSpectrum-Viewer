@@ -201,15 +201,10 @@ function classifyRunFile(file: File, { record, output, run, unused }: RunMember)
   if (record) return { file, category: "run-record", runRecord: record };
   if (unused) return { file, category: "ignored" };
   if (!output || !/\.nii(\.gz)?$/.test(file.name)) return null;
-  const mrs = /\.mrs\.nii(\.gz)?$/.test(file.name);
+  // Spectra come as NIfTI-MRS; any other file of one needs its sidecars, which go by name.
+  if (output.kind === "spectrum" && !/\.mrs\.nii(\.gz)?$/.test(file.name)) return null;
   const category: FileCategory =
-    output.kind === "map"
-      ? "map-nifti"
-      : output.kind === "image"
-        ? "anatomical-nifti"
-        : mrs
-          ? "nifti-mrs"
-          : "spectra-nifti";
+    output.kind === "map" ? "map-nifti" : output.kind === "image" ? "anatomical-nifti" : "nifti-mrs";
   return { file, category, arrayName: output.arrayName, output, runRecord: run };
 }
 
