@@ -4,8 +4,7 @@
 // the well-determined voxels end; any other map starts from its robust range.
 
 import { isB0MapName } from "../ingest/b0Display";
-import type { ImageSource } from "../ingest/imageNifti";
-import { inferVariant } from "../ingest/map";
+import { inferVariant, type MapUnits } from "../ingest/map";
 import { choNaaRatio, stripDicomTwin, stripFitter } from "../ingest/variants";
 
 /** Window top of each X/tCr ratio map. */
@@ -41,8 +40,8 @@ const FIELD_MATCH_T = 0.5;
 /** Units a ratio map is stored in: the ratio, percent (DICOM), thousandths (NIfTI). */
 const RATIO_SCALES = [1, 100, 1000];
 
-/** The units the pipeline stores a ratio map in, per format. */
-export const RATIO_SCALE_OF: Partial<Record<ImageSource, number>> = { dicom: 100, nifti: 1000 };
+/** The units the pipeline stores a ratio map in, per format; a recorded map is read as plain ratios. */
+export const RATIO_SCALE_OF: Partial<Record<MapUnits, number>> = { dicom: 100, nifti: 1000, recorded: 1 };
 
 /** A median further than this factor from the expected one at the format's units
  *  says the map is in other units (another producer or build). */
@@ -66,10 +65,11 @@ function ratioWindow(name: string): { top: number; expected: number } | null {
  * The units ratio map `name` is stored in, as stored values per ratio: its format's
  * units (`source`) unless its `median` (of the non-zero voxels) sits far from the
  * expected one there; then the units closest to the median. Null for a map that is
- * not a ratio with an expected median, or without a median.
+ * not a ratio with an expected median, or without a median unless recorded.
  */
-export function ratioMapScale(name: string, median: number | null, source?: ImageSource): number | null {
+export function ratioMapScale(name: string, median: number | null, source?: MapUnits): number | null {
   const ratio = ratioWindow(stripFitter(stripDicomTwin(name)));
+  if (ratio !== null && source === "recorded") return 1;
   if (ratio === null || median === null || !(median > 0)) return null;
   const off = (s: number) => Math.abs(Math.log(median / (s * ratio.expected)));
   const given = source === undefined ? undefined : RATIO_SCALE_OF[source];
@@ -87,7 +87,7 @@ export function fixedMapWindow(
   name: string,
   median: number | null,
   fieldT: number | null,
-  source?: ImageSource,
+  source?: MapUnits,
 ): [number, number] | null {
   const n = stripFitter(stripDicomTwin(name));
   if (isB0MapName(n)) {
@@ -110,7 +110,7 @@ export function autoMapWindow(
   robust: [number, number],
   median: number | null,
   fieldT: number | null,
-  source?: ImageSource,
+  source?: MapUnits,
 ): [number, number] {
   const variant = inferVariant(name);
   if (variant === "sd" || variant === "crlb") {

@@ -27,6 +27,7 @@ import {
   type Part1Settings,
 } from "./part1Layout";
 import { MAP_FUNCTION_PATTERN, stripProtocol, stripSeriesNumber } from "./variants";
+import { runMembers, type RunMember, type RunOutput, type RunRecord } from "./runRecord";
 import { isWaterScalingPath } from "./waterScaling";
 
 export { stripProtocol };
@@ -55,6 +56,7 @@ export type FileCategory =
   | "nifti-mrs" // *.mrs.nii.gz — NIfTI-MRS companion of a spectra series
   | "grid-sidecar" // *.grid.json
   | "meta-json" // meta.json at the study root
+  | "run-record" // a pipeline run's run.json
   | "water-scaling" // a Part1 run's maps/WaterReference/water_scaling.json
   | "lcmodel-coord" // LCModel <voxel>.coord: ppm axis, data, fit, baseline
   | "lcmodel-table" // LCModel <voxel>.table: the .coord's tables, no curves
@@ -100,6 +102,12 @@ export interface ClassifiedFile {
   coordArchive?: CoordArchivePeek;
   /** An archive that was not read, and why. */
   unreadable?: string;
+  /** The folder of the run.json the file belongs to; "" for one chosen on its own. */
+  runDir?: string;
+  /** What that run.json says of the file; absent when it does not list it. */
+  output?: RunOutput;
+  /** The content of that run.json: on itself and on the files it lists. */
+  runRecord?: RunRecord;
 }
 
 // SOP Class UIDs we care about — DICOM Part 4 + Siemens.
@@ -174,11 +182,30 @@ const IGNORED_EXTENSIONS = new Set([
 ]);
 
 export async function classify(files: File[]): Promise<ClassifiedFile[]> {
-  const runs = await part1Runs(files);
+  const members = await runMembers(files);
+  const runs = await part1Runs(files.filter((f) => !members.get(f)?.output));
   const intermediates = fireIntermediates(files);
   return Promise.all(
-    files.map((f) => (intermediates.has(f) ? { file: f, category: "ignored" as const } : classifyOne(f, runs))),
+    files.map(async (f) => {
+      const member = members.get(f);
+      const cf =
+        (member && classifyRunFile(f, member)) ??
+        (intermediates.has(f) ? { file: f, category: "ignored" as const } : await classifyOne(f, runs));
+      return member?.dir === undefined ? cf : { ...cf, runDir: member.dir };
+    }),
   );
+}
+
+/** A file under what its run.json says of it, or null when that says nothing. */
+function classifyRunFile(file: File, { record, output, run, unused }: RunMember): ClassifiedFile | null {
+  if (record) return { file, category: "run-record", runRecord: record };
+  if (unused) return { file, category: "ignored" };
+  if (!output || !/\.nii(\.gz)?$/.test(file.name)) return null;
+  // Spectra come as NIfTI-MRS; any other file of one needs its sidecars, which go by name.
+  if (output.kind === "spectrum" && !/\.mrs\.nii(\.gz)?$/.test(file.name)) return null;
+  const category: FileCategory =
+    output.kind === "map" ? "map-nifti" : output.kind === "image" ? "anatomical-nifti" : "nifti-mrs";
+  return { file, category, arrayName: output.arrayName, output, runRecord: run };
 }
 
 /** The pipeline's intermediates, `<run>/steps/rep_N/*`, of runs whose results
@@ -528,6 +555,8 @@ export interface ClassifiedStudy {
   metaJson: ClassifiedFile | null;
   /** The provenance.json files of container runs (rc23 on), one per run root. */
   runProvenance?: ClassifiedFile[];
+  /** The run.json files (runRecord.ts), one per run. */
+  runRecords?: RunRecord[];
   /** How a Part1 run scaled its concentration maps (waterScaling.ts). */
   waterScaling: ClassifiedFile | null;
   ignored: number;
@@ -616,6 +645,9 @@ export function group(classified: ClassifiedFile[]): ClassifiedStudy {
           study.metaJson = cf;
         }
         break;
+      case "run-record":
+        if (cf.runRecord) (study.runRecords ??= []).push(cf.runRecord);
+        break;
       case "water-scaling":
         study.waterScaling = cf;
         break;
@@ -633,7 +665,8 @@ export function group(classified: ClassifiedFile[]): ClassifiedStudy {
     const only = files.filter((cf) => !folders.has(repetitionFolder(cf.file)));
     if (only.length > 0) study.spectra.set(name, [...have, ...only]);
   }
-  nameImplicitVariant(study);
+  // A run.json names the suppression of each file.
+  if (!classified.some((cf) => cf.output)) nameImplicitVariant(study);
   study.anatomicals = splitFormats(study.anatomicals);
   study.maps = splitFormats(study.maps);
   return study;
@@ -774,11 +807,24 @@ export interface StudyPackage {
 }
 
 export function groupFilesByStudy(classified: ClassifiedFile[]): StudyPackage[] {
+  const runDirs = new Set(classified.flatMap((cf) => (cf.runDir ? [cf.runDir] : [])));
+  const baseName = (dir: string) => dir.split("/").pop() ?? dir;
+  /** The folder a file's study is told by, and its name: a run by its whole path, since
+   *  several runs can have folders of one name. */
+  const studyDir = (cf: ClassifiedFile): { id: string; name: string } => {
+    if (!cf.runDir) {
+      const dir = cf.runDir === "" ? "" : getStudyDir(cf);
+      return { id: dir, name: dir };
+    }
+    const shared = [...runDirs].some((d) => d !== cf.runDir && baseName(d) === baseName(cf.runDir!));
+    return { id: `run:${cf.runDir}`, name: shared ? cf.runDir : baseName(cf.runDir) };
+  };
+
   // 1. Build a map of studyDir -> studyInstanceUid
   const dirToUid = new Map<string, string>();
   for (const cf of classified) {
     if (cf.studyInstanceUid) {
-      const dir = getStudyDir(cf);
+      const dir = studyDir(cf).id;
       if (dir) {
         dirToUid.set(dir, cf.studyInstanceUid);
       }
@@ -790,12 +836,12 @@ export function groupFilesByStudy(classified: ClassifiedFile[]): StudyPackage[] 
   const keyToDir = new Map<string, string>();
 
   for (const cf of classified) {
-    const dir = getStudyDir(cf);
+    const { id: dir, name: dirName } = studyDir(cf);
     const uid = cf.studyInstanceUid || (dir ? dirToUid.get(dir) : undefined);
     const key = uid || dir || "unknown_study";
 
     if (dir) {
-      keyToDir.set(key, dir);
+      keyToDir.set(key, dirName);
     }
 
     let list = groups.get(key);
@@ -870,7 +916,9 @@ function seriesKeys(pkg: StudyPackage): Set<string> {
 
 /** A FIRE run's intermediates, `steps/rep_N/`: never a part of a results study. */
 const isIntermediate = (pkg: StudyPackage) =>
-  pkg.files.some((cf) => /(?:^|\/)steps\/rep_\d+\//.test(cf.file.webkitRelativePath || ""));
+  pkg.files.some(
+    (cf) => cf.category !== "ignored" && /(?:^|\/)steps\/rep_\d+\//.test(cf.file.webkitRelativePath || ""),
+  );
 
 /**
  * A selection of several folders or files (the maps folder, the spectra and an

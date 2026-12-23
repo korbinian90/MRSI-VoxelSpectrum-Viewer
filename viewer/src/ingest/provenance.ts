@@ -1,6 +1,7 @@
 // Processing provenance of a loaded study, merged from the records a study can
 // carry, in order of how much they say:
 //
+//   run.json   the record of a run, with the steps each file went through
 //   nifti-mrs  the ProcessingApplied list in the ecode-44 header of the
 //              <Series>.mrs.nii.gz companion (offline NIfTI bundles)
 //   meta.json  the study record the offline CLI writes next to the cubes
@@ -12,7 +13,8 @@
 // What no source recorded is listed in `notRecorded`, so the UI can say so
 // instead of guessing. Each DICOM series records its own steps, so those are
 // also kept per series, grouped where series share one record. Records that
-// name WALRUS by its former name WALINET read as WALRUS.
+// name WALRUS by its former name WALINET read as WALRUS, and every recorded name
+// of a fitter reads as its outward name.
 
 import {
   basisWords,
@@ -21,10 +23,11 @@ import {
   type HistoryStep,
   type ParsedHistory,
 } from "./processingHistory";
-import { DEEP_FITTERS, FITTERS, type Variant } from "./variants";
+import type { RunOutput, RunRecord } from "./runRecord";
+import { DEEP_FITTERS, FITTERS, outwardFitters, VARIANT_LABELS, variantIn, type Variant } from "./variants";
 import type { ConcentrationProvenance } from "./waterScaling";
 
-export type ProvenanceSource = "nifti-mrs" | "meta.json" | "dicom" | "name";
+export type ProvenanceSource = "run.json" | "nifti-mrs" | "meta.json" | "dicom" | "name";
 
 export interface ProcessingStep {
   method: string;
@@ -55,6 +58,17 @@ export interface ProvenanceRecord {
   series: SeriesProvenance[];
   /** The units and scaling of the concentration map on display. */
   concentration?: ConcentrationProvenance;
+  /** What the run was set to and where each value came from, from its run.json. */
+  settings?: RunSetting[];
+  /** The run's warnings about the steps above. */
+  warnings?: string[];
+}
+
+export interface RunSetting {
+  name: string;
+  value: string;
+  /** Who set it: flag, config, protocol or default. */
+  source: string;
 }
 
 /** A series on display and the step record its DICOM carries. */
@@ -102,6 +116,8 @@ export interface DicomProvenanceFields {
 }
 
 export interface ProvenanceInputs {
+  /** The run.json of the study and its entries for the files on display. */
+  run?: { record: RunRecord; outputs: RunOutput[] } | null;
   niftiMrs?: NiftiMrsProvenance | null;
   metaJson?: unknown;
   dicom?: DicomProvenanceFields | null;
@@ -152,7 +168,7 @@ function stepsFromNiftiMrs(list: unknown): ProcessingStep[] {
       method,
       program: str(s.Program),
       version: str(s.Version),
-      details: details && currentStepNames(details),
+      details: details && outwardFitters(currentStepNames(details)),
       time: str(s.Time),
     });
   }
@@ -168,7 +184,7 @@ function flagsFromSteps(steps: ProcessingStep[]): ProvenanceFlags {
     else if (m === "water and lipid removal" || m === "lipid suppression") {
       flags.waterLipidRemoval = s.details ?? s.method;
     } else if (m === "spectral fitting" && s.details) {
-      // "gpufit, 7T basis set" as the pipeline writes it.
+      // "SpatialRegu, 7T basis set", the fitter in its outward form.
       const [fitter, basis] = s.details.split(",").map((t) => t.trim());
       flags.fitter = fitter || undefined;
       if (basis) flags.basis = basis.replace(/\s*basis set$/i, "");
@@ -215,8 +231,9 @@ export function fromMetaJson(meta: unknown): SourceRecord {
   }
 
   const fitter = str(settings.fitting_resolved);
-  if (fitter) flags.fitter = fitter === "off" ? "none" : fitter;
-  const basis = str(settings.gpufit_basis);
+  if (fitter) flags.fitter = fitter === "off" ? "none" : outwardFitters(fitter);
+  // Studies from before the rename carry the gpufit spelling of this key.
+  const basis = str(settings.spatialregu_basis) ?? str(settings.gpufit_basis);
   if (basis) flags.basis = basis;
 
   const version = str(m.SoftwareVersions) ?? str(m.deep_crt_mrsi_version);
@@ -229,6 +246,89 @@ export function fromMetaJson(meta: unknown): SourceRecord {
   flags.sourceFile = original ?? str(m.source_dat) ?? str(source.twix);
   flags.gitState = str(m.git_sha) ?? str(m.git_state) ?? str(source.produced_by);
   return { steps, flags };
+}
+
+const STEP_NAMES: Record<string, string> = {
+  zero_fill: "Zero-filling",
+  denoise: "Denoising",
+  brain_mask: "Brain masking",
+  b0_estimation: "B0 estimation",
+  b0_correction: "B0 correction",
+  water_lipid_removal: "Water and lipid removal",
+  coil_combination: "Coil combination",
+  fit_phive: "Spectral fitting",
+  fit_spatialregu: "Spectral fitting",
+};
+
+const words = (key: string) => key.replace(/_/g, " ");
+const shown = (v: unknown) => (typeof v === "object" ? JSON.stringify(v) : String(v));
+
+/** The suppression the outputs are named by, for a run whose record of the step is per repetition. */
+function suppressionOf(outputs: RunOutput[]): string | undefined {
+  const v = outputs.map((o) => variantIn(o.arrayName)).find((x) => x !== "raw");
+  return v && VARIANT_LABELS[v];
+}
+
+/** What a run.json says of `outputs`, files of one repetition and one suppression and
+ *  fitter: the steps they went through, with the warnings on those, and the settings. */
+export function fromRunRecord(
+  record: RunRecord,
+  outputs: RunOutput[],
+): SourceRecord & { settings: RunSetting[]; warnings: string[] } {
+  const j = record.json;
+  const entries = (key: string): Json[] => (Array.isArray(j[key]) ? (j[key] as unknown[]).map(obj) : []);
+  const ids = new Set(outputs.flatMap((o) => o.steps));
+  const repetition = outputs.find((o) => o.repetition !== undefined)?.repetition;
+  const here = (e: Json) => typeof e.repetition !== "number" || e.repetition === repetition;
+  const processing = entries("processing").filter((p) => ids.has(String(p.id)) && here(p));
+  const method = (p: Json) => outwardFitters(currentStepNames((str(p.method) ?? "").replace(/^walrus$/, "WALRUS")));
+  const steps = processing.map((p): ProcessingStep => {
+    const { id, repetition: _r, by, method: _m, ...facts } = p;
+    const details = [method(p), ...Object.entries(facts).map(([k, v]) => `${words(k)} ${shown(v)}`)];
+    return {
+      method: STEP_NAMES[String(id)] ?? words(String(id)),
+      program: str(by),
+      details: details.filter(Boolean).join(", ") || undefined,
+    };
+  });
+
+  const flags: ProvenanceFlags = {};
+  if (outputs.length > 0) {
+    flags.b0Corrected = ids.has("b0_correction");
+    const removal = processing.find((p) => p.id === "water_lipid_removal");
+    const model = str(removal?.model);
+    if (!ids.has("water_lipid_removal")) flags.waterLipidRemoval = "none";
+    else
+      flags.waterLipidRemoval = [
+        method(removal ?? {}) || suppressionOf(outputs) || "applied",
+        model && `model ${model}`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+    const fitters = new Set(outputs.flatMap((o) => (o.fitter ? [FITTERS[o.fitter].outward] : [])));
+    flags.fitter = [...fitters].join(", ") || "none";
+    const mhz = processing.find((p) => String(p.id).startsWith("fit_"))?.basis_mhz;
+    if (typeof mhz === "number") flags.basis = `${mhz} MHz`;
+  }
+  const pipeline = entries("software")[0] ?? {};
+  if (str(pipeline.name)) flags.pipelineVersion = [pipeline.name, str(pipeline.version)].filter(Boolean).join(" ");
+  flags.gitState = str(pipeline.commit);
+  flags.sourceFile = str(obj(j.input).name);
+
+  const warnings = entries("warnings")
+    .filter((w) => here(w) && (!str(w.step) || ids.has(String(w.step))))
+    .map((w) => {
+      const outcome = str(w.outcome);
+      const head = [str(w.code), outcome && `(${words(outcome)})`].filter(Boolean).join(" ");
+      return [head, str(w.message)].filter(Boolean).join(": ");
+    })
+    .filter(Boolean);
+  const settings = Object.entries(obj(j.settings)).flatMap(([name, v]): RunSetting[] => {
+    const s = obj(v);
+    if (s.value === undefined || s.value === null) return [];
+    return [{ name: words(name), value: outwardFitters(shown(s.value)), source: str(s.source) ?? "" }];
+  });
+  return { steps, flags, settings, warnings };
 }
 
 /** The pipeline version the ImageComments carry: "... | Deep-CRT-MRSI-<v>".
@@ -316,9 +416,9 @@ export function fromNames(names: string[] | undefined): SourceRecord {
   else if (has(/_L2(?:_|$)/)) flags.waterLipidRemoval = "L2";
   else flags.waterLipidRemoval = "none";
   const fitter = DEEP_FITTERS.find((f) => has(new RegExp(`_${f}(?:_|$)`)));
-  if (fitter) flags.fitter = FITTERS[fitter].internal;
+  if (fitter) flags.fitter = FITTERS[fitter].outward;
   // Only SpatialRegu writes a posterior SD; a CRLB can come from either fitter.
-  else if (has(/_sd(?:_|$)/)) flags.fitter = FITTERS.spreg.internal;
+  else if (has(/_sd(?:_|$)/)) flags.fitter = FITTERS.spreg.outward;
   return { steps: [], flags };
 }
 
@@ -351,7 +451,9 @@ export function buildProvenance(inputs: ProvenanceInputs): ProvenanceRecord {
   if (inputs.variant && !suppressionIs(meta.flags.waterLipidRemoval, inputs.variant)) {
     meta.flags.waterLipidRemoval = undefined;
   }
+  const run = inputs.run && fromRunRecord(inputs.run.record, inputs.run.outputs);
   const parts: [ProvenanceSource, SourceRecord][] = [
+    ...(run ? [["run.json", run] as [ProvenanceSource, SourceRecord]] : []),
     ["nifti-mrs", fromNiftiMrs(inputs.niftiMrs)],
     ["meta.json", meta],
     ["dicom", fromDicom(inputs.dicom)],
@@ -389,7 +491,8 @@ export function buildProvenance(inputs: ProvenanceInputs): ProvenanceRecord {
     .filter((k) => flags[k] === undefined)
     .filter((k) => series.length === 0 || !PER_SERIES_FLAGS.includes(k))
     .map((k) => FLAG_LABELS[k]);
-  return { source: source ?? "name", steps, flags, notRecorded, series };
+  const record = { source: source ?? "name", steps, flags, notRecorded, series };
+  return run ? { ...record, settings: run.settings, warnings: run.warnings } : record;
 }
 
 function suppressionIs(value: string | undefined, variant: Variant): boolean {
@@ -411,6 +514,7 @@ export function hasProvenance(rec: ProvenanceRecord | null | undefined): boolean
 }
 
 export const PROVENANCE_SOURCE_LABELS: Record<ProvenanceSource, string> = {
+  "run.json": "run.json",
   "nifti-mrs": "NIfTI-MRS header",
   "meta.json": "meta.json",
   dicom: "DICOM tags",

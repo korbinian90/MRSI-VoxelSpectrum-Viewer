@@ -104,6 +104,7 @@
     {#if study.gridSidecars.size > 0}
       <li>{study.gridSidecars.size} grid.json sidecars</li>
     {/if}
+    {#if study.runRecords}<li>run.json present</li>{/if}
     {#if study.metaJson}<li>meta.json present</li>{/if}
     {#if study.unshown.length > 0}
       <li class="muted">

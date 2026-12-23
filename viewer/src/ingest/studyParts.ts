@@ -47,8 +47,12 @@ export async function addToStudy(existing: ClassifiedFile[], added: File[]): Pro
     return true;
   });
   const all = await classify([...existing.map((cf) => cf.file), ...fresh]);
-  const changed = (a: ClassifiedFile, b: ClassifiedFile) =>
-    (Object.keys({ ...a, ...b }) as (keyof ClassifiedFile)[]).some((k) => a[k] !== b[k]);
+  // What a run.json says is compared by content: the page's state wraps the objects it holds.
+  const content = (cf: ClassifiedFile) => ({ ...cf, output: JSON.stringify(cf.output), runRecord: !!cf.runRecord });
+  const changed = (x: ClassifiedFile, y: ClassifiedFile) => {
+    const [a, b] = [content(x), content(y)];
+    return (Object.keys({ ...a, ...b }) as (keyof ClassifiedFile)[]).some((k) => a[k] !== b[k]);
+  };
   return {
     files: all,
     incoming: all.slice(existing.length).filter((cf) => cf.category !== "ignored"),
@@ -104,7 +108,7 @@ const isNifti = (f: File) => f.name.endsWith(".nii") || f.name.endsWith(".nii.gz
  * Parameters.mat, pipeline NIfTI spectra without the sidecars of their ppm axis.
  */
 export function missingParts(g: ClassifiedStudy): string[] {
-  const out: string[] = [];
+  const out = (g.runRecords ?? []).flatMap((r) => r.problem ?? []);
   const maps = g.maps.size > 0;
   const anatomical = g.anatomicals.size > 0;
   if (g.spectra.size === 0 && g.lcmodelCoords.length === 0 && (maps || anatomical)) {

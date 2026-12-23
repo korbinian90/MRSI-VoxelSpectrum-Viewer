@@ -9,7 +9,15 @@ import { buildProvenance, type ProvenanceRecord, type SeriesHistoryInput } from 
 import { cachedDicomProvenance } from "./provenanceDicom";
 import { readJson } from "./spectralMeta";
 import { concentrationProvenance, concentrationUnit, parseWaterScaling } from "./waterScaling";
-import { fitterOf, fullSpectrumKey, stripDicomTwin, variantOf, type Fitter, type Variant } from "./variants";
+import {
+  fitterOf,
+  fullSpectrumKey,
+  isMeasuredMap,
+  stripDicomTwin,
+  variantOf,
+  type Fitter,
+  type Variant,
+} from "./variants";
 
 /** Provenance of a variant's Spectra series, from its NIfTI-MRS
  *  companion or DICOM header, the study meta.json and the series names, plus
@@ -58,7 +66,14 @@ export async function studyProvenance(
     history: shownDicom[i]?.processingHistory,
   }));
   const concentration = concentrationProvenance(concMap, parseWaterScaling(waterScaling)) ?? undefined;
+  const listed = [...g.spectra, ...g.maps].flatMap(([name, files]) =>
+    ours(name) && !isMeasuredMap(name) && files[0].output ? [files[0]] : [],
+  );
+  const runRecord = listed[0]?.runRecord;
+  // By folder: the page's state wraps these objects, so two references to one differ.
+  const outputs = listed.flatMap((cf) => (cf.runDir === listed[0].runDir && cf.output ? [cf.output] : []));
   const record = buildProvenance({
+    run: runRecord && { record: runRecord, outputs },
     niftiMrs,
     metaJson,
     dicom,

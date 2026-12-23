@@ -12,9 +12,11 @@
 //   (no suffix) -> raw amplitude
 
 import type { Vec3 } from "./affine";
+import type { ClassifiedFile } from "./classify";
 import type { ImageGeometry } from "./halfVoxel";
 import { imageToNifti, type ImageSource } from "./imageNifti";
 import { parseNifti1Header, readNiftiBuffer, scalarValues, voxelCount, withFloat32Data } from "./nifti";
+import type { RunOutput } from "./runRecord";
 import { choNaaRatio, stripDicomTwin, stripFitter, variantIn, VARIANT_TOKENS } from "./variants";
 
 export type MapVariant = "raw" | "walrus" | "L2" | "crlb" | "sd" | "tCr" | "tNAA";
@@ -26,6 +28,10 @@ export const UNCERTAINTY_UNDEFINED = 9999;
 /** The same marker in a map stored in percent: a DICOM CRLB map of the pipeline
  *  reads 999.9, LCModel's MINC %SD 999. NIfTI maps keep thousandths and 9999. */
 export const UNCERTAINTY_UNDEFINED_PERCENT = 999;
+
+/** The format a map was stored in, whose habits give the units, or "recorded" for a map
+ *  the run's record describes: its ratios are then plain and its uncertainties in percent. */
+export type MapUnits = ImageSource | "recorded";
 
 export interface MetaboliteMap {
   /** Full array name as stored on disk, e.g.
@@ -39,8 +45,10 @@ export interface MetaboliteMap {
    *  from `name`. */
   label: string;
   variant: MapVariant;
-  /** The format the map was stored in, which sets its units. */
-  source: ImageSource;
+  /** What says the units its values are in. */
+  source: MapUnits;
+  /** The unit to show after a value, where the run's record gives one. */
+  unit?: string;
   /** NIfTI File ready for NiiVue.loadVolumes as an overlay layer. */
   niftiFile: File;
   geometry?: ImageGeometry;
@@ -61,6 +69,17 @@ export function selectedMapValue(reading: MapReading | null, selected: string | 
   return reading !== null && selected !== null && reading.map === selected ? reading.value : null;
 }
 
+/** loadMap for the files of a study's map series, with what the study knows of its units. */
+export function loadMapSeries(
+  series: ClassifiedFile[],
+  name: string,
+  spectraCentre: Vec3 | null,
+  displayLabel?: string,
+): Promise<MetaboliteMap> {
+  const files = series.map((cf) => cf.file);
+  return loadMap(files, name, spectraCentre, displayLabel, series[0]?.mapFolder !== undefined, series[0]?.output);
+}
+
 export async function loadMap(
   files: File[],
   name: string,
@@ -68,11 +87,15 @@ export async function loadMap(
   displayLabel?: string,
   /** The map is in percent whatever its format, as a Part1 run's maps are. */
   inPercent = false,
+  /** What the run's record says of the map: scale, unit and undefined values. */
+  output?: RunOutput,
 ): Promise<MetaboliteMap> {
   const image = await imageToNifti(files, name, spectraCentre);
   let niftiFile = image.file;
   const variant = inferVariant(name);
-  if (variant === "crlb" || variant === "sd") {
+  if (output) {
+    niftiFile = await inRecordedUnit(niftiFile, name, output);
+  } else if (variant === "crlb" || variant === "sd") {
     const masked = maskUndefined(await readNiftiBuffer(niftiFile), inPercent || image.source !== "nifti");
     if (masked) niftiFile = new File([masked], `${name.replace(/[\/]/g, "_")}.nii`);
   }
@@ -80,10 +103,33 @@ export async function loadMap(
     name,
     label: displayLabel ?? fallbackLabel(name),
     variant,
-    source: image.source,
+    source: output ? "recorded" : image.source,
+    unit: output && recordedUnit(output),
     niftiFile,
     geometry: image.geometry,
   };
+}
+
+const isFraction = (o: RunOutput) => (o.quantity === "crlb" || o.quantity === "sd") && o.unit === "1";
+
+/** "%" for an uncertainty recorded as a fraction, "Hz" and the like as recorded; none for
+ *  plain ratios and arbitrary units. */
+function recordedUnit(o: RunOutput): string | undefined {
+  if (isFraction(o)) return "%";
+  return o.unit === "1" || o.unit === "arbitrary" ? undefined : o.unit;
+}
+
+/** The map in the unit of its record, uncertainties in percent, with the header's own
+ *  scaling folded in. Undefined voxels are NaN already, so no value counts as a marker. */
+async function inRecordedUnit(file: File, name: string, output: RunOutput): Promise<File> {
+  const factor = output.scale * (isFraction(output) ? 100 : 1);
+  if (factor === 1) return file;
+  const buf = await readNiftiBuffer(file);
+  const h = parseNifti1Header(buf);
+  const data = scalarValues(buf, h, voxelCount(h));
+  if (!data) throw new Error(`${name}: not a scalar image, so its recorded scale cannot be applied`);
+  for (let i = 0; i < data.length; i++) data[i] *= factor;
+  return new File([withFloat32Data(buf, h, data)], `${name.replace(/[/]/g, "_")}.nii`);
 }
 
 export function inferVariant(name: string): MapVariant {

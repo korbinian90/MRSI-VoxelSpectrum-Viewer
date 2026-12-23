@@ -199,10 +199,10 @@ function complexSamples(buf: ArrayBuffer, h: NiftiHeader, n: number): Float32Arr
   return out;
 }
 
-/** A NIfTI-MRS file as a cube on `grid`. Its samples stay FIDs, in full
+/** A NIfTI-MRS file as a cube on `grid`, its samples times `scale`. Its samples stay FIDs, in full
  *  and without zero-filling, so each voxel transforms to the bins the
  *  pipeline's frequency-domain series holds. */
-export async function loadNiftiMrs(file: File, grid: ParentGrid, name: string): Promise<NiftiMrsLoad> {
+export async function loadNiftiMrs(file: File, grid: ParentGrid, name: string, scale = 1): Promise<NiftiMrsLoad> {
   const buf = await readNiftiBuffer(file);
   const h = parseNiftiHeader(buf);
   const mrs = headerFrom(buf);
@@ -223,8 +223,8 @@ export async function loadNiftiMrs(file: File, grid: ParentGrid, name: string): 
     const at = c * V * T;
     for (let t = 0; t < T; t++) {
       for (let v = 0; v < V; v++) {
-        out[(v * T + t) * 2] = src[(at + t * V + v) * 2];
-        out[(v * T + t) * 2 + 1] = src[(at + t * V + v) * 2 + 1];
+        out[(v * T + t) * 2] = src[(at + t * V + v) * 2] * scale;
+        out[(v * T + t) * 2 + 1] = src[(at + t * V + v) * 2 + 1] * scale;
       }
     }
     return out;

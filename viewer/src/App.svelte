@@ -48,7 +48,7 @@
   import {
     DEFAULT_MAP_COLORMAP,
     favouriteColormaps,
-    loadMap,
+    loadMapSeries,
     resolveColormap,
     selectedMapValue,
     type MapReading,
@@ -1062,7 +1062,11 @@
       () =>
         studyGroup!.anatomicals.has(name)
           ? loadAnatomical(shown, loadName, centre)
-          : loadMap(shown, name, centre, undefined, files[0]?.mapFolder !== undefined)
+          : loadMapSeries(
+              files.filter((cf) => shown.includes(cf.file)),
+              name,
+              centre,
+            )
               .then((m) => ({ name: loadName, niftiFile: m.niftiFile, geometry: m.geometry }))
               .catch(() => loadAnatomical(shown, loadName, centre)), // a header the masking cannot read
       () => cancelled,
@@ -1098,7 +1102,7 @@
     }
     const cls = studyGroup.maps.get(name);
     if (!cls) return;
-    // Pass the pretty short label (e.g. "NAA_CRLB") to loadMap so the
+    // Pass the pretty short label (e.g. "NAA_CRLB") to loadMapSeries so the
     // MetaboliteMap.label matches what the picker shows — NiiVue gets the
     // same short name as its layer label.
     const shortLabel = pickerLabels.get(name);
@@ -1108,14 +1112,7 @@
     let cancelled = false;
     span(
       "map overlay",
-      () =>
-        loadMap(
-          cls.map((cf) => cf.file),
-          name,
-          centre,
-          shortLabel,
-          cls[0]?.mapFolder !== undefined,
-        ),
+      () => loadMapSeries(cls, name, centre, shortLabel),
       () => cancelled,
     )
       .then((m) => {
@@ -1205,14 +1202,7 @@
     const files = studyGroup.maps.get(name);
     if (!files) return;
     let cancelled = false;
-    (mapCache.get(name)
-      ? Promise.resolve(mapCache.get(name)!)
-      : loadMap(
-          files.map((cf) => cf.file),
-          name,
-          studyCentre,
-        )
-    )
+    (mapCache.get(name) ? Promise.resolve(mapCache.get(name)!) : loadMapSeries(files, name, studyCentre))
       .then(async (m) => {
         if (!cancelled) noteGeometry(m.label, m.geometry);
         return fieldMapFromNifti(await readNiftiBuffer(m.niftiFile), name);
@@ -1308,6 +1298,10 @@
     const first = studyGroup?.spectra.get(name)?.[0];
     // Part1 runs say so in Parameters.mat, which classify carried onto the files.
     if (first?.b0Corrected !== undefined) return { corrected: first.b0Corrected, basis: "record" as const };
+    const listed = first?.output ?? studyGroup?.niftiMrs.get(name)?.[0]?.output;
+    if (listed?.steps.length) {
+      return { corrected: listed.steps.includes("b0_correction"), basis: "record" as const };
+    }
     const mrs = studyGroup?.niftiMrs.get(name)?.[0]?.file;
     const [dicom, header] = await Promise.all([
       cachedDicomProvenance(first?.file),
@@ -1404,14 +1398,7 @@
     if (!files) return;
     let cancelled = false;
     const cached = mapCache.get(m.name);
-    (cached
-      ? Promise.resolve(cached)
-      : loadMap(
-          files.map((cf) => cf.file),
-          m.name,
-          studyCentre,
-        )
-    )
+    (cached ? Promise.resolve(cached) : loadMapSeries(files, m.name, studyCentre))
       .then(async (map) => {
         if (!cancelled) noteGeometry(map.label, map.geometry);
         const scalar = fieldMapFromNifti(await readNiftiBuffer(map.niftiFile), m.name);
@@ -2107,18 +2094,11 @@
     return cachedReader(async (name) => {
       const files = g.maps.get(name);
       if (!files) throw new Error("not in this study");
-      const m =
-        mapCache.get(name) ??
-        (await loadMap(
-          files.map((cf) => cf.file),
-          name,
-          centre,
-          undefined,
-          files[0]?.mapFolder !== undefined,
-        ));
+      const m = mapCache.get(name) ?? (await loadMapSeries(files, name, centre));
       return {
         field: fieldMapFromNifti(await readNiftiBuffer(m.niftiFile), name),
         source: m.source,
+        unit: m.unit,
         byFolder: files[0]?.mapFolder !== undefined,
       };
     });
@@ -2279,12 +2259,7 @@
     if (cached) return Promise.resolve(cached);
     if (!files || studyCentre === undefined) return Promise.reject(new Error("not in the study on screen"));
     const study = studyGroup;
-    return loadMap(
-      files.map((cf) => cf.file),
-      name,
-      studyCentre,
-      label,
-    ).then((m) => {
+    return loadMapSeries(files, name, studyCentre, label).then((m) => {
       if (studyGroup === study) {
         mapCache.set(name, m);
         noteGeometry(m.label, m.geometry);
@@ -2686,7 +2661,7 @@
                     ? "-"
                     : qcCutShown && cutStateAt(qcCutShown, lastPick.mm) === EXCLUDED
                       ? "hidden by QC"
-                      : fmtMapReading(selectedMapValue(mapValue, selectedMapName), selectedMapName)}
+                      : fmtMapReading(selectedMapValue(mapValue, selectedMapName), selectedMapName, activeMap?.unit)}
                 </code>
               </span>
             {:else}
@@ -2997,7 +2972,7 @@
           source={sourceChoices.find((s) => s.key === shownMapSource)?.label ?? ""}
           label={selectedMapName ? (pickerLabels.get(selectedMapName) ?? null) : null}
           value={selectedMapName && lastPick
-            ? fmtMapReading(selectedMapValue(mapValue, selectedMapName), selectedMapName)
+            ? fmtMapReading(selectedMapValue(mapValue, selectedMapName), selectedMapName, activeMap?.unit)
             : null}
         />
       {/if}

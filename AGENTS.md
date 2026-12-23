@@ -84,6 +84,7 @@ Every async step checks that its study or pick is still current (`cancelled` fla
 - `niftiMrs.ts` NIfTI-MRS (NIfTI-1 or -2) spectra, sub-band files placed on their parent grid.
 - `dmi.ts` 2H DMI complex NIfTI; `lcmodelStudy.ts`, `lcmodel.ts`, `part1Layout.ts`, `matfile.ts` LCModel layouts;
   `coordArchive.ts` on `archive.ts` reads `.coord` files out of zip and tar archives.
+- `runRecord.ts` a run's `run.json`: which files are one run, and what each holds, ahead of the name rules.
 - `variants.ts` series naming: suppression variants, fitters (`FITTERS`), the series-name pattern.
 - The other modules say what they do in their header comment.
 

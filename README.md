@@ -116,6 +116,11 @@ several folders to load them in one step.
   Part2) and warns when they look mirrored or cannot be checked. It never flips them.
 - Runs with `rep_<n>/` result folders: maps, spectra and anatomical images in any split. A
   spectra NIfTI needs its `.grid.json` and the run's `meta.json`, or its `.mrs.nii.gz` companion.
+- Runs with a `run.json` (schema `deep-crt-mrsi-run`, version 1.x): its `outputs` list says what
+  each file holds, so source, fitter, unit and scale come from there rather than from file names;
+  amplitudes, ratios and field maps show in the recorded unit, uncertainties in percent. Load
+  `run.json` along with any part of the run; files it does not list, and runs of a newer major
+  version, are read by their names.
 - DICOM: series folders in any split. A series of another acquisition (another
   StudyInstanceUID) is added after a confirmation.
 
