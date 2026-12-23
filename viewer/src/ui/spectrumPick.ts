@@ -172,7 +172,10 @@ export function planRead(s: PickState): ReadPlan | null {
     drawn.map(([, c]) => c),
   );
   const samples: ReadPlan["samples"] = new Map();
-  if (axis.length > refCube.shape[3]) for (const [n, c] of drawn) samples.set(n, { ppm: axis, at: samplesOn(c, axis) });
+  for (const [n, c] of drawn) {
+    const at = samplesOn(c, axis);
+    if (at.length < axis.length) samples.set(n, { ppm: axis, at });
+  }
   return { on, ref, refCube, groups, b0Cubes: s.b0Cubes(), axis, samples };
 }
 

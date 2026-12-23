@@ -20,21 +20,18 @@ describe("dmi loader", () => {
     expect(h.dims.slice(0, 5)).toEqual([4, 2, 2, 2, 3]);
   });
 
-  it("zero-fills T to a power of two and reorders per voxel", async () => {
+  it("keeps the FID's own points and reorders per voxel", async () => {
     // Only voxel (1,0,1) carries a signal: FID = [1, 2, 3] (real).
     const nii = makeComplexNifti(2, 2, 2, 3, (x, y, z, t) => (x === 1 && y === 0 && z === 1 ? [t + 1, 0] : [0, 0]));
     const { cube, baseImage } = await loadDmi(nii, META, "DMI");
-    expect(cube.shape).toEqual([2, 2, 2, 4]); // 3 -> next pow2 4
+    expect(cube.shape).toEqual([2, 2, 2, 3]);
     expect(cube.spectralWidthHz).toBe(250);
     expect(cube.referencePpm).toBe(4.8);
 
-    // voxelSpectrum reads T=4 samples for (1,0,1); the imaginary part is 0 so
-    // before the FFT re = [1,2,3,0]. After FFT the DC bin (sum) is 6.
+    // The transform of [1, 2, 3]: the sum in the centre bin.
     const sp = await voxelSpectrum(cube, 1, 0, 1);
-    // Sum of the real spectrum equals T * fid[0] for a real DC-heavy signal;
-    // simplest invariant: the transform preserved energy (non-zero somewhere).
-    const power = sp.real.reduce((a, v) => a + v * v, 0) + sp.imag.reduce((a, v) => a + v * v, 0);
-    expect(power).toBeGreaterThan(0);
+    expect(sp.real[1]).toBeCloseTo(6, 5);
+    expect(sp.imag[1]).toBeCloseTo(0, 5);
 
     // Base image: 3D float32, dims match, and the signal voxel's total is
     // |1|+|2|+|3| = 6 while empty voxels are 0.
@@ -63,38 +60,29 @@ describe("gzipped NIfTI (.nii.gz)", () => {
 
     const { cube } = await loadDmi(gz, META, "Spectra");
 
-    expect(cube.shape).toEqual([2, 2, 2, 4]);
+    expect(cube.shape).toEqual([2, 2, 2, 3]);
     expect(cube.spectralWidthHz).toBe(250);
   });
 });
 
 describe("frequency-domain cubes", () => {
-  it("does not zero-pad a spectrum, which would stretch the ppm axis", async () => {
-    // The pipeline writes Spectra*.nii.gz already transformed. Padding 3 -> 4
-    // here would spread the same peaks over a wider apparent bandwidth.
+  it("keeps a spectrum's own points", async () => {
+    // The pipeline writes Spectra*.nii.gz already transformed.
     const nii = makeComplexNifti(2, 2, 2, 3, () => [1, 0]);
     const { cube } = await loadDmi(nii, { ...META, isTimeDomain: false }, "Spectra");
     expect(cube.shape).toEqual([2, 2, 2, 3]);
     expect(cube.isTimeDomain).toBe(false);
   });
 
-  it("still pads a time-domain FID so the radix-2 FFT can run", async () => {
-    const nii = makeComplexNifti(2, 2, 2, 3, () => [1, 0]);
-    const { cube } = await loadDmi(nii, { ...META, isTimeDomain: true }, "DMI");
-    expect(cube.shape).toEqual([2, 2, 2, 4]);
-  });
-
-  it("rescales a sidecar grid onto the padded length", async () => {
-    // The sidecar describes the unpadded grid. Zero-filling interpolates by
-    // Tpad/T, so the grid must move with it or ppmAxis uses the wrong centre.
+  it("takes the sidecar grid of a time-domain series as it is", async () => {
     const nii = makeComplexNifti(2, 2, 2, 3, () => [1, 0]);
     const { cube } = await loadDmi(
       nii,
-      { ...META, isTimeDomain: true, signalLength: 3, intervalA: 0, intervalB: 3 },
-      "DMI",
+      { ...META, isTimeDomain: true, signalLength: 8, intervalA: 2, intervalB: 5 },
+      "Fits",
     );
-    expect(cube.shape[3]).toBe(4);
-    expect(cube.grid).toMatchObject({ signal_length: 4, interval_a: 0, interval_b: 4 });
+    expect(cube.shape[3]).toBe(3);
+    expect(cube.grid).toMatchObject({ signal_length: 8, interval_a: 2, interval_b: 5 });
   });
 });
 

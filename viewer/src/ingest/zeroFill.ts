@@ -10,8 +10,9 @@
 
 import { channelParent, recordSeries } from "./channels";
 import type { ClassifiedStudy } from "./classify";
+import { isWindowSlice } from "./b0Display";
+import { DENOISED_SPECTRA, seriesBase, stripDicomTwin } from "./variants";
 import { storedFid, type SpectraCube } from "./spectra";
-import { DENOISED_SPECTRA, seriesBase } from "./variants";
 
 /** Share of a voxel's largest sample below which a tail counts as zero. The scanner's
  *  zeros are exact; those of a NIfTI-MRS file went through a transform in
@@ -56,6 +57,12 @@ async function cubeSignalEnd(cube: SpectraCube): Promise<number> {
   return Math.max(...found);
 }
 
+/** The name of a fitted window, fit or baseline, whatever stands around it. */
+const FITTED = /(?:^|[^a-z])(?:spectra_window|fits?|baselines?)(?![a-z])/i;
+
+/** The name of a full spectrum at the end of a name. */
+const SPECTRA = new RegExp(`(?:^|_)(?:Spectra|${DENOISED_SPECTRA})$`);
+
 /** Whether a series is a full spectrum, by its record in run.json or else by its name. */
 function isFull(g: ClassifiedStudy, name: string): boolean {
   const files = filesOf(g, name);
@@ -63,7 +70,10 @@ function isFull(g: ClassifiedStudy, name: string): boolean {
   if (files.some((cf) => cf.specmapPart)) return false;
   const quantity = files.find((cf) => cf.output?.quantity)?.output?.quantity;
   if (quantity) return quantity === "full";
-  return ["Spectra", DENOISED_SPECTRA].includes(seriesBase(channelParent(name)));
+  // A scanner's own series may have any name, so only a fitter's word rules one out,
+  // and not where it belongs to the study's name ("baseline_Spectra").
+  const base = channelParent(stripDicomTwin(name));
+  return SPECTRA.test(seriesBase(base)) || !FITTED.test(base);
 }
 
 function filesOf(g: ClassifiedStudy, name: string) {
@@ -87,6 +97,8 @@ export async function findZeroFill(
     [...reps].map(async ([name, all]) => {
       const cubes = [...new Set(all)].filter((c): c is SpectraCube => c !== undefined);
       const stored = cubes[0]?.shape[3] ?? 0;
+      // A series placed inside a longer grid has that grid's width and centre, not its own FID's.
+      if (cubes.some(isWindowSlice)) return;
       if (stored < 2 || cubes.some((c) => c.shape[3] !== stored) || !isFull(g, name)) return;
       let signal: number;
       try {

@@ -151,14 +151,23 @@ describe("findZeroFill", () => {
     a.imag.forEach((v, i) => expect(v).toBeCloseTo(b.imag[i], 5));
   });
 
-  it.each(["Spectra", "Spectra_walrus", "Spectra_tmppca", "Spectra_ch2"])("cuts %s", async (name) => {
+  it("leaves a series placed inside a longer grid as stored", async () => {
     const cube = storedCube([1, 1, 1, 32], (_x, _y, _z, t) => line(20)(0, t), { timeDomain: true });
-    expect((await findZeroFill(testStudy(), new Map([[name, [cube]]]))).fills.has(name)).toBe(true);
+    const placed = { ...cube, grid: { ...cube.grid, signal_length: 64, interval_a: 16, interval_b: 48 } };
+    expect((await findZeroFill(testStudy(), new Map([["Spectra", [placed]]]))).fills.size).toBe(0);
   });
+
+  it.each(["Spectra", "Spectra_walrus", "Spectra_tmppca", "Spectra_ch2", "csi_slaser", "ses-baseline_Spectra_walrus"])(
+    "cuts %s",
+    async (name) => {
+      const cube = storedCube([1, 1, 1, 32], (_x, _y, _z, t) => line(20)(0, t), { timeDomain: true });
+      expect((await findZeroFill(testStudy(), new Map([[name, [cube]]]))).fills.has(name)).toBe(true);
+    },
+  );
 });
 
 describe("a fitted series that ends in zeros", () => {
-  const names = ["Spectra_window", "Fits", "Baselines", "Spectra_window_walrus", "Fits_walrus_phive"];
+  const names = ["Spectra_window", "Fits", "Baselines", "Spectra_window_walrus", "Fits_walrus_phive", "Fits (DICOM)"];
 
   it.each(names)("%s stays bit-identical by its name", async (name) => {
     const cube = storedCube([2, 1, 1, 32], (x, _y, _z, t) => line(20)(x, t), { timeDomain: true });

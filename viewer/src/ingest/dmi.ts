@@ -60,12 +60,6 @@ function readComplexCube(buf: ArrayBuffer, h: Nifti1Header): Float32Array {
   return float32At(buf, h.voxOffset || NIFTI_HEADER_BYTES, X * Y * Z * (T || 1) * 2, h.little);
 }
 
-function nextPow2(n: number): number {
-  let p = 1;
-  while (p < n) p <<= 1;
-  return p;
-}
-
 const PLACEHOLDER_FOV_MM = 50;
 
 /** Largest field of view the affine spans, in mm. */
@@ -98,21 +92,9 @@ export async function loadDmi(niftiFile: File, meta: DmiSidecar, name = "DMI"): 
 
   const imagSign = meta.imagSign ?? 1;
 
-  // voxelSpectrum's FFT is radix-2, so a time-domain FID is zero-filled to the
-  // next power of two (66 -> 128). Zero-filling is standard MRS practice and
-  // also interpolates the display; the spectral width (and thus the ppm span)
-  // is unchanged, only the sampling gets finer.
-  //
-  // Frequency-domain data must NOT be padded. There is no FFT to satisfy, and
-  // appending zeros to a spectrum stretches it across a wider apparent
-  // bandwidth, putting every peak at the wrong ppm.
-  const timeDomain = meta.isTimeDomain ?? true;
-  const Tpad = timeDomain ? nextPow2(T) : T;
-
   // Reorder column-major [X,Y,Z,T] -> viewer stride [Z,Y,X,T] with T contiguous
-  // per voxel (zero-filled to Tpad), and collapse to per-voxel total signal for
-  // the base image. Float32Array starts zeroed, so the pad region is 0.
-  const reordered = new Float32Array(X * Y * Z * Tpad * 2);
+  // per voxel, and collapse to per-voxel total signal for the base image.
+  const reordered = new Float32Array(X * Y * Z * T * 2);
   const total = new Float32Array(X * Y * Z); // [Z,Y,X] to match the NIfTI we synthesize
   for (let z = 0; z < Z; z++) {
     for (let y = 0; y < Y; y++) {
@@ -121,7 +103,7 @@ export async function loadDmi(niftiFile: File, meta: DmiSidecar, name = "DMI"): 
         let acc = 0;
         for (let t = 0; t < T; t++) {
           const s = (x + X * (y + Y * (z + Z * t))) * 2; // source complex index
-          const d = (vox * Tpad + t) * 2; // dest complex index (T contiguous)
+          const d = (vox * T + t) * 2; // dest complex index (T contiguous)
           const re = src[s];
           const im = src[s + 1];
           reordered[d] = re;
@@ -148,19 +130,14 @@ export async function loadDmi(niftiFile: File, meta: DmiSidecar, name = "DMI"): 
 
   const cube: SpectraCube = {
     name,
-    shape: [X, Y, Z, Tpad],
-    // Prefer the study's own grid. Falling back to the padded length makes the
-    // cube its own parent, which is right only for a full-grid series.
-    //
-    // The sidecar describes the UNPADDED grid, but zero-filling interpolates the
-    // spectrum by exactly Tpad/T, so every index moves with it. Carrying the
-    // unpadded grid over padded samples gives ppmAxis the wrong step and centre:
-    // an 840-point FID padded to 1024 then puts water at 3.7 ppm instead of 4.7.
+    shape: [X, Y, Z, T],
+    // The study's own grid; without one the cube is its own parent, which is
+    // right only for a full-grid series.
     grid: {
-      signal_length: Math.round((meta.signalLength ?? T) * (Tpad / T)),
+      signal_length: meta.signalLength ?? T,
       dwelltime_ns: 1e9 / meta.spectralWidthHz,
-      interval_a: Math.round((meta.intervalA ?? 0) * (Tpad / T)),
-      interval_b: Math.round((meta.intervalB ?? T) * (Tpad / T)),
+      interval_a: meta.intervalA ?? 0,
+      interval_b: meta.intervalB ?? T,
     },
     spectrometerFrequencyMhz: meta.spectrometerFrequencyMhz,
     referencePpm: meta.referencePpm,

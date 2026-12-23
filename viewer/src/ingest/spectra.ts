@@ -701,10 +701,10 @@ export function resampleOntoPpm(
     // outside it. dir is +/-1, so dividing by it is multiplying by it.
     const kf = onSample((dir * (dstPpm[j] - ref)) / step + half - offset);
     const k0 = Math.floor(kf);
-    if (k0 < 0 || k0 > T - 1) {
+    if (k0 < 0 || kf > T - 1) {
       real[j] = NaN;
       imag[j] = NaN;
-    } else if (k0 === T - 1 || kf === k0) {
+    } else if (kf === k0) {
       real[j] = src.real[k0];
       imag[j] = src.imag[k0];
     } else {

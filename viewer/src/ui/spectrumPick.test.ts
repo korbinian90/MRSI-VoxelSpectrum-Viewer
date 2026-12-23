@@ -328,4 +328,31 @@ describe("series on different grids", () => {
       });
     }
   });
+
+  it("draws a coarser spectrum straight where the reference holds all its samples", async () => {
+    const fine = placedCube();
+    const coarse = placedCube({ name: "Spectra_walrus", shape: [1, 1, 1, 4] });
+    const st = state([fine, coarse], []);
+    // The unsuppressed spectrum first, so that it gives the axis.
+    st.catalog = [...st.catalog].sort((a, b) => a.cube.length - b.cube.length);
+    st.checked = new Set(st.catalog.map((c) => c.key));
+    // Neighbouring points of opposite sign: a complex value between them is 0.
+    const flips = (n: number): Complex => ({
+      real: Float32Array.from({ length: n }, (_, i) => (i % 2 ? -2 : 2)),
+      imag: new Float32Array(n),
+    });
+    const s = recordingSink();
+    await readPick(
+      PICK,
+      st,
+      readers(async (c) => flips(c.shape[3])),
+      s.sink,
+      () => true,
+    );
+    const [ppm, traces] = s.got.traces as [Float32Array, VoxelTrace[]];
+    expect(ppm).toHaveLength(8);
+    const line = plotTraces(traces, st.catalog, () => 1, "abs", 0).find((l) => l.key === "Spectra_walrus")!;
+    // The last fine point lies beyond the coarse grid.
+    expect([...line.data]).toEqual([2, 2, 2, 2, 2, 2, 2, NaN]);
+  });
 });
