@@ -8,7 +8,7 @@
 // the plot's phase), then handed to NiiVue as a NIfTI with the cube's geometry.
 
 import { NIFTI_FLOAT32, NIFTI_HEADER_BYTES, writeNiftiHeader } from "./nifti";
-import { decodeVoxelSpectrum, ppmAxisParams, voxelLocation, type SpectraCube } from "./spectra";
+import { decodeVoxelSpectrum, ppmAxisParams, voxelBytes, voxelLocation, type SpectraCube } from "./spectra";
 
 export type SpectralComponent = "abs" | "real" | "imag";
 
@@ -145,7 +145,8 @@ export async function buildSpectralVolume(cube: SpectraCube, opts: SpectralVolum
   const s = Math.sin(opts.phase);
   const re = new Float32Array(T);
   const im = new Float32Array(T);
-  const slabBytes = X * Y * T * 8;
+  const stride = voxelBytes(cube);
+  const slabBytes = X * Y * stride;
   for (let z = 0; z < Z; z++) {
     if (opts.cancelled?.()) throw new SpectralVolumeCancelled();
     const { file, start } = voxelLocation(cube, 0, 0, z);
@@ -159,7 +160,7 @@ export async function buildSpectralVolume(cube: SpectraCube, opts: SpectralVolum
         for (let k = first; k < end; k++) data[(k - first) * nVox + at] = NaN;
         continue;
       }
-      decodeVoxelSpectrum(cube, dv, v * T * 8, re, im);
+      decodeVoxelSpectrum(cube, dv, v * stride, re, im);
       for (let k = first; k < end; k++) {
         data[(k - first) * nVox + at] = abs ? Math.sqrt(re[k] * re[k] + im[k] * im[k]) : re[k] * c - im[k] * s;
       }

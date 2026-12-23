@@ -40,6 +40,7 @@ function pendingLoaders() {
     gridGeometry: () => (log.push("gridGeometry"), grid.promise),
     emptyAnatomicals: () => (log.push("emptyAnatomicals"), empty.promise),
     specmapMirror: async () => [],
+    zeroFill: async () => ({ fills: new Map(), warnings: [] }),
   };
   return { log, loaders, series, lcmodel, signal, grids, grid, empty };
 }

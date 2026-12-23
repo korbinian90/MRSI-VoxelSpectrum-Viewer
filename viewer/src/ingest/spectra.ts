@@ -35,6 +35,9 @@ export interface SpectraCube {
   name: string;
   /** Public shape `[X, Y, Z, T]`. On-disk stride is `[Z, Y, X, T]`. */
   shape: [number, number, number, number];
+  /** Samples per voxel in the file, where `shape` leaves zeros at the end of the
+   *  FID out (see withoutZeroFill); the stride between voxels. */
+  storedPoints?: number;
   grid: SpectralGrid;
   spectrometerFrequencyMhz: number;
   referencePpm: number;
@@ -499,18 +502,24 @@ export async function checkSpectralGrids(cubes: Map<string, SpectraCube>): Promi
   );
 }
 
+/** Bytes one voxel takes in the file: its stored samples, complex float32. */
+export function voxelBytes(cube: SpectraCube): number {
+  return (cube.storedPoints ?? cube.shape[3]) * 8;
+}
+
 /** Where voxel (x, y, z) starts: its file (a slice file of a classic series)
- *  and the byte offset of its T complex samples. */
+ *  and the byte offset of its {@link voxelBytes}. */
 export function voxelLocation(cube: SpectraCube, x: number, y: number, z: number): { file: File; start: number } {
-  const [X, Y, , T] = cube.shape;
-  if (cube.files && cube.dataOffsets) return { file: cube.files[z], start: cube.dataOffsets[z] + (y * X + x) * T * 8 };
-  return { file: cube.file, start: cube.dataOffset + ((z * Y + y) * X + x) * T * 8 };
+  const [X, Y] = cube.shape;
+  const stride = voxelBytes(cube);
+  if (cube.files && cube.dataOffsets) return { file: cube.files[z], start: cube.dataOffsets[z] + (y * X + x) * stride };
+  return { file: cube.file, start: cube.dataOffset + ((z * Y + y) * X + x) * stride };
 }
 
 /**
  * Pull one voxel's spectrum, transformed for display.
  *
- * Reads exactly `T * 8` bytes at the voxel's byte offset and unpacks with the
+ * Reads exactly the voxel's bytes at its offset and unpacks with the
  * cube's `imagSign`. A time-domain cube is transformed and its DC centred at
  * T/2. Returns all T samples; {@link ppmAxis} builds the matching axis.
  */
@@ -525,29 +534,47 @@ export async function voxelSpectrum(
     throw new RangeError(`voxelSpectrum: (${x},${y},${z}) outside ${X}×${Y}×${Z}`);
   }
   const { file, start } = voxelLocation(cube, x, y, z);
-  const ab = await file.slice(start, start + T * 8).arrayBuffer();
+  const ab = await file.slice(start, start + voxelBytes(cube)).arrayBuffer();
   const re = new Float32Array(T);
   const im = new Float32Array(T);
   decodeVoxelSpectrum(cube, new DataView(ab), 0, re, im);
   return { real: re, imag: im };
 }
 
+/** One voxel's FID as the file holds it, zeros included: the stored samples, or the
+ *  inverse transform of a stored spectrum. */
+export async function storedFid(
+  cube: SpectraCube,
+  x: number,
+  y: number,
+  z: number,
+): Promise<{ real: Float32Array; imag: Float32Array }> {
+  const { file, start } = voxelLocation(cube, x, y, z);
+  const n = voxelBytes(cube) / 8;
+  const real = new Float32Array(n);
+  const imag = new Float32Array(n);
+  unpack(cube, new DataView(await file.slice(start, start + n * 8).arrayBuffer()), 0, real, imag);
+  if (!cube.isTimeDomain) toFid(real, imag);
+  return { real, imag };
+}
+
+/** A spectrum with its DC at n/2 to its FID, in place. */
+function toFid(re: Float32Array, im: Float32Array): void {
+  const n = re.length;
+  const h = n >> 1;
+  const at = (i: number) => (i + h) % n;
+  const r = Float64Array.from(re, (_, i) => re[at(i)] / n);
+  const m = Float64Array.from(im, (_, i) => im[at(i)] / n);
+  fftInPlace(r, m, 1);
+  re.set(r);
+  im.set(m);
+}
+
 /** Whether typed arrays read the stored little-endian floats as they are. */
 const LITTLE_ENDIAN_HOST = new Uint8Array(new Float32Array([1]).buffer)[3] === 0x3f;
 
-/**
- * Unpack one voxel's `T` interleaved complex float32 samples, stored at
- * `byteOffset` of `dv`, into `re` / `im` as {@link voxelSpectrum} returns them:
- * the cube's `imagSign` applied, a time-domain cube transformed with its DC
- * centred at T/2.
- */
-export function decodeVoxelSpectrum(
-  cube: SpectraCube,
-  dv: DataView,
-  byteOffset: number,
-  re: Float32Array,
-  im: Float32Array,
-): void {
+/** The first `re.length` complex samples at `byteOffset` of `dv`, with the cube's `imagSign`. */
+function unpack(cube: SpectraCube, dv: DataView, byteOffset: number, re: Float32Array, im: Float32Array): void {
   const T = re.length;
   const s = cube.imagSign;
   // Conjugate convention is format-specific (see SpectraCube.imagSign):
@@ -565,7 +592,35 @@ export function decodeVoxelSpectrum(
       im[i] = s * dv.getFloat32(byteOffset + i * 8 + 4, true);
     }
   }
-  if (cube.isTimeDomain) {
+}
+
+/**
+ * Unpack one voxel's samples, interleaved complex float32 at `byteOffset` of
+ * `dv`, into the `T` points of `re` / `im` as {@link voxelSpectrum} returns them:
+ * the cube's `imagSign` applied, a time-domain cube transformed with its DC
+ * centred at T/2. Stored samples beyond T are zeros and left out of the FID.
+ */
+export function decodeVoxelSpectrum(
+  cube: SpectraCube,
+  dv: DataView,
+  byteOffset: number,
+  re: Float32Array,
+  im: Float32Array,
+): void {
+  const stored = voxelBytes(cube) / 8;
+  let timeDomain = cube.isTimeDomain;
+  if (!timeDomain && stored !== re.length) {
+    const fidRe = new Float32Array(stored);
+    const fidIm = new Float32Array(stored);
+    unpack(cube, dv, byteOffset, fidRe, fidIm);
+    toFid(fidRe, fidIm);
+    re.set(fidRe.subarray(0, re.length));
+    im.set(fidIm.subarray(0, im.length));
+    timeDomain = true;
+  } else {
+    unpack(cube, dv, byteOffset, re, im);
+  }
+  if (timeDomain) {
     fftInPlace(re, im);
     // Centre DC (the carrier) so the spectrum runs from -sw/2 to +sw/2 and the
     // ppm axis built by ppmAxis() is monotonic. Without this, the negative-
@@ -644,11 +699,7 @@ export function resampleOntoPpm(
     // Exact inverse of ppmAxis's ppm[k] = ref + dir*(offset + k - half)*step,
     // so a windowed overlay lands on the ppm it was fitted at and reads NaN
     // outside it. dir is +/-1, so dividing by it is multiplying by it.
-    let kf = (dir * (dstPpm[j] - ref)) / step + half - offset;
-    // On a shared grid kf is an integer up to float32 rounding; interpolating
-    // there would mix in a NaN neighbour and blank a sample beside a gap.
-    const nearest = Math.round(kf);
-    if (Math.abs(kf - nearest) < 1e-3) kf = nearest;
+    const kf = onSample((dir * (dstPpm[j] - ref)) / step + half - offset);
     const k0 = Math.floor(kf);
     if (k0 < 0 || k0 > T - 1) {
       real[j] = NaN;
@@ -663,6 +714,50 @@ export function resampleOntoPpm(
     }
   }
   return { real, imag };
+}
+
+/** A fractional sample index, put on the sample it hits. On a shared grid it is an
+ *  integer up to float32 rounding; interpolating there would mix in a NaN
+ *  neighbour and blank a sample beside a gap. */
+function onSample(k: number): number {
+  const nearest = Math.round(k);
+  return Math.abs(k - nearest) < 1e-3 ? nearest : k;
+}
+
+/** Per point of `axis`, the index of the sample of `cube` it holds, or -1. */
+function samplesAt(cube: SpectraCube, axis: Float32Array): number[] {
+  const { ref, step, half, offset, dir } = ppmAxisParams(cube);
+  const T = cube.shape[3];
+  return Array.from(axis, (p) => {
+    const k = onSample((dir * (p - ref)) / step + half - offset);
+    return Number.isInteger(k) && k >= 0 && k < T ? k : -1;
+  });
+}
+
+/** The indices of `axis` that hold a sample of `cube`, ascending. */
+export function samplesOn(cube: SpectraCube, axis: Float32Array): Int32Array {
+  return Int32Array.from(samplesAt(cube, axis).flatMap((k, j) => (k < 0 ? [] : [j])));
+}
+
+/**
+ * One ppm axis that holds every sample of `main` and, within its range, of
+ * `others`, in the direction of `main`: lines drawn on it keep the points they
+ * have on their own axis. `main`'s own axis when the others share its grid.
+ */
+export function jointAxis(main: SpectraCube, others: SpectraCube[]): Float32Array {
+  let axis = ppmAxis(main);
+  if (axis.length < 2) return axis;
+  const up = axis[axis.length - 1] > axis[0];
+  const lo = Math.min(axis[0], axis[axis.length - 1]);
+  const hi = Math.max(axis[0], axis[axis.length - 1]);
+  for (const c of others) {
+    const held = new Set(samplesAt(c, axis));
+    const added = ppmAxis(c).filter((p, k) => !held.has(k) && p > lo && p < hi);
+    if (added.length === 0) continue;
+    axis = Float32Array.from([...axis, ...added]).sort();
+    if (!up) axis.reverse();
+  }
+  return axis;
 }
 
 // --- Helpers --------------------------------------------------------------

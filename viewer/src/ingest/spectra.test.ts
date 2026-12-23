@@ -22,6 +22,7 @@ import {
   fileFromBytes,
   part10,
   sq1,
+  spectroscopyFile,
   sqItem,
   u16,
   u32,
@@ -239,51 +240,6 @@ function enhancedMrFile(zs = [30, 35, 40]): File {
  *  spacing 2 (rows) by 3 (columns), 5 mm slices, axial. */
 function imageSliceFile(ipp: number[]): File {
   return classicImageSlice({ ipp, spacing: [2, 3], thickness: 5, rows: 4, cols: 5 });
-}
-
-/**
- * Minimal MR Spectroscopy DICOM: 2x2x1 voxels, 4 complex points, stored in the
- * FREQUENCY domain so voxelSpectrum returns the raw samples without an FFT.
- * Padded so (5600,0020) lands past the 4096-byte mark the scanner expects.
- */
-function spectroscopyFile(opts: { nucleus?: string; reference?: number | null } = {}): File {
-  const X = 2,
-    Y = 2,
-    Z = 1,
-    T = 4;
-  const f64 = (v: number) => {
-    const b = new Uint8Array(8);
-    new DataView(b.buffer).setFloat64(0, v, true);
-    return [...b];
-  };
-  const f32 = (v: number) => {
-    const b = new Uint8Array(4);
-    new DataView(b.buffer).setFloat32(0, v, true);
-    return [...b];
-  };
-
-  const data: number[] = [];
-  for (let v = 0; v < X * Y * Z; v++) {
-    for (let i = 0; i < T; i++) data.push(...f32(i + 1), ...f32(10 * (i + 1)));
-  }
-
-  const dataset = bytes(
-    el(0x0008, 0x0016, "UI", ascii("1.2.840.10008.5.1.4.1.1.4.2\0")),
-    el(0x0018, 0x9052, "FD", f64(2777.7778)), // SpectralWidth
-    ...(opts.reference === null ? [] : [el(0x0018, 0x9053, "FD", f64(opts.reference ?? 4.7))]), // ChemicalShiftReference
-    el(0x0018, 0x9098, "FD", f64(297.221777)), // TransmitterFrequency
-    ...(opts.nucleus ? [el(0x0018, 0x9100, "CS", ascii(opts.nucleus.padEnd(4, " ")))] : []), // ResonantNucleus
-    el(0x0028, 0x0008, "IS", ascii(String(Z))), // NumberOfFrames
-    el(0x0028, 0x0010, "US", u16(Y)), // Rows
-    el(0x0028, 0x0011, "US", u16(X)), // Columns
-    el(0x0028, 0x9002, "UL", u32(T)), // DataPointColumns
-    el(0x0028, 0x9003, "CS", ascii("FREQUENCY")), // SignalDomainColumns
-    // Filler so the data tag sits past byte 4096; zeros never match the pattern.
-    elLong(0x0029, 0x0010, "OB", new Array(4300).fill(0)),
-    elLong(0x5600, 0x0020, "OF", data),
-  );
-
-  return fileFromBytes("MRSpectroscopy_proto_Spectra_00001.dcm", part10(dataset));
 }
 
 /** Siemens CSA header (SV10) holding string items. */

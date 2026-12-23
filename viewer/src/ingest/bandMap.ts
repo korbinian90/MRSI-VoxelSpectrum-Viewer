@@ -6,7 +6,7 @@
 // kept, so each band costs one read of the cube.
 
 import { NIFTI_FLOAT32, NIFTI_HEADER_BYTES, writeNiftiHeader } from "./nifti";
-import { decodeVoxelSpectrum, ppmAxisParams, voxelLocation, type SpectraCube } from "./spectra";
+import { decodeVoxelSpectrum, ppmAxisParams, voxelBytes, voxelLocation, type SpectraCube } from "./spectra";
 import { SpectralVolumeCancelled, type FrameRange, type SpectralComponent } from "./spectralVolume";
 
 /** A band of the spectrum, [hi, lo] ppm as the plot runs. */
@@ -105,7 +105,8 @@ export async function buildBandMap(cube: SpectraCube, opts: BandMapOptions): Pro
   let offAxis = 0;
   const re = new Float32Array(T);
   const im = new Float32Array(T);
-  const slabBytes = X * Y * T * 8;
+  const stride = voxelBytes(cube);
+  const slabBytes = X * Y * stride;
   for (let z = 0; z < Z; z++) {
     if (opts.cancelled?.()) throw new SpectralVolumeCancelled();
     const { file, start } = voxelLocation(cube, 0, 0, z);
@@ -126,7 +127,7 @@ export async function buildBandMap(cube: SpectraCube, opts: BandMapOptions): Pro
         data[at] = NaN;
         continue;
       }
-      decodeVoxelSpectrum(cube, dv, v * T * 8, re, im);
+      decodeVoxelSpectrum(cube, dv, v * stride, re, im);
       const area = bandArea(re, im, points, opts.component, opts.phase, opts.baseline, stepPpm);
       data[at] = opts.log ? (area > 0 ? Math.log10(area) : NaN) : area;
     }

@@ -3,7 +3,6 @@
 // B0 shift per voxel, ppm axis), then the complex spectra averaged.
 
 import type { Vec3 } from "../ingest/affine";
-import { ppmAxis } from "../ingest/spectra";
 import type { VoxelTrace } from "./plotScale";
 import { autoRange, calibrate, planRead, tracesAt, type PickReaders, type PickState } from "./spectrumPick";
 
@@ -149,7 +148,7 @@ export async function readRoi(
       status = "B0 correction (display): the spectra are B0-corrected already; averaged as stored.";
     }
     sink.b0Status(status);
-    const ax = ppmAxis(plan.refCube);
+    const ax = plan.axis;
     sink.traces(ax, traces);
     sink.activeRange(autoRange(ax, traces, plan.ref));
   } catch (e: unknown) {

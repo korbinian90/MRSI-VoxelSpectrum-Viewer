@@ -14,6 +14,8 @@
     matchPeaksOn = $bindable(),
     matchable,
     onunzoom,
+    zeroFillLengths,
+    zeroFillRemoved = $bindable(),
     b0DisplayOn,
     b0Offered,
     b0Title,
@@ -40,6 +42,10 @@
     matchable: boolean;
     /** Drop the signal range dragged on the plot. */
     onunzoom: () => void;
+    /** Measured and stored points of the zero-filled spectra shown ("840 of 1024"), empty
+     *  when none shown is; null for a study without zero-filling. */
+    zeroFillLengths: string | null;
+    zeroFillRemoved: boolean;
     b0DisplayOn: boolean;
     /** The display B0 correction has a field and something on screen to shift. */
     b0Offered: boolean;
@@ -101,6 +107,20 @@
       B0 correction (display)
     </ToggleButton>
   {/if}
+  {#if zeroFillLengths !== null}
+    <ToggleButton
+      active={zeroFillRemoved}
+      aria-pressed={zeroFillRemoved}
+      disabled={zeroFillLengths === ""}
+      onclick={() => (zeroFillRemoved = !zeroFillRemoved)}
+      title={zeroFillLengths === ""
+        ? "None of the spectra shown is zero-filled."
+        : "Show the full spectra without the zeros appended to their FIDs. The zeros hold no signal, they only interpolate the spectrum. Off: with the zeros. Fitted windows, fits and baselines are always shown as stored."}
+    >
+      REMOVE ZERO-FILLING
+    </ToggleButton>
+    {#if zeroFillLengths}<span class="lengths">{zeroFillLengths} points</span>{/if}
+  {/if}
   {#if onDiskBytes !== null || preloaded}
     <ToggleButton
       disabled={preloading || onDiskBytes === null}
@@ -161,6 +181,11 @@
 </div>
 
 <style>
+  .lengths {
+    color: #aaa;
+    font-size: 0.85rem;
+    white-space: nowrap;
+  }
   /* Second row of spectrum controls: figure-export-specific options
      (title, ppm window, line/font sliders, trace visibility). Sits flush
      under .spectrum-controls so the brain-controls column doesn't stretch. */

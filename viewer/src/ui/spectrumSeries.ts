@@ -24,7 +24,7 @@ import {
 } from "../ingest/variants";
 import { fmtGain } from "./format";
 import type { PlotTrace } from "./plotData";
-import type { VoxelTrace } from "./plotScale";
+import type { AxisSamples, VoxelTrace } from "./plotScale";
 
 export type SeriesKind = "spectrum" | "window" | "fit" | "baseline" | "residual";
 
@@ -294,6 +294,21 @@ export function toggledSeries(checked: ReadonlySet<string>, key: string): Set<st
   return next;
 }
 
+/** `line` straight between a series' own samples, as on its own axis: the magnitude
+ *  of a complex value interpolated between two of them would dip. */
+function joined(line: Float32Array, samples: AxisSamples | undefined): Float32Array {
+  if (!samples) return line;
+  const { ppm, at } = samples;
+  for (let k = 1; k < at.length; k++) {
+    const [a, b] = [at[k - 1], at[k]];
+    for (let j = a + 1; j < b; j++) {
+      const w = (ppm[j] - ppm[a]) / (ppm[b] - ppm[a]);
+      line[j] = line[a] * (1 - w) + line[b] * w;
+    }
+  }
+  return line;
+}
+
 /**
  * The plotted lines, in the order of `traces`: each projected through the
  * display mode and phase, a residual as its input minus its fit, scaled by its
@@ -311,9 +326,9 @@ export function plotTraces(
   return traces.map((t) => {
     const g = gain(t);
     const k = t.calibration * g;
-    const data = rotatedProjection(t.re, t.im, mode, phase)!;
+    const data = joined(rotatedProjection(t.re, t.im, mode, phase)!, t.samples);
     if (t.fitRe && t.fitIm) {
-      const fit = rotatedProjection(t.fitRe, t.fitIm, mode, phase)!;
+      const fit = joined(rotatedProjection(t.fitRe, t.fitIm, mode, phase)!, t.fitSamples);
       for (let i = 0; i < data.length; i++) data[i] -= fit[i];
     }
     const scale = Number.isFinite(k) ? k : 1;

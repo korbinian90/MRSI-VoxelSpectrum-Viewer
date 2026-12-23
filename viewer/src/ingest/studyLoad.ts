@@ -23,6 +23,7 @@ import { loadLcmodelCubes, loadSeriesCubes } from "./studyCubes";
 import { spanAll } from "./loadTrace";
 import { mirrorWarning, specmapMirrorWarnings } from "./specmapMirror";
 import { seriesBase } from "./variants";
+import { findZeroFill, type ZeroFill } from "./zeroFill";
 
 /** What the load reads a study with. */
 export interface StudyLoaders {
@@ -33,6 +34,7 @@ export interface StudyLoaders {
   gridGeometry: typeof loadGridGeometry;
   emptyAnatomicals: typeof emptyGridAnatomicals;
   specmapMirror: typeof specmapMirrorWarnings;
+  zeroFill: typeof findZeroFill;
 }
 
 export const STUDY_LOADERS: StudyLoaders = {
@@ -43,6 +45,7 @@ export const STUDY_LOADERS: StudyLoaders = {
   gridGeometry: loadGridGeometry,
   emptyAnatomicals: emptyGridAnatomicals,
   specmapMirror: specmapMirrorWarnings,
+  zeroFill: findZeroFill,
 };
 
 /** The spectra of a study, every repetition, and the base image collapsed from them. */
@@ -54,6 +57,8 @@ export interface StudySpectra {
   warnings: string[];
   /** The base image collapsed from the spectra, per repetition. */
   bases: (AnatomicalVolume | undefined)[];
+  /** The series whose FIDs end in zero-filling; `reps` and `cubes` hold them as stored. */
+  fills: Map<string, ZeroFill>;
   /** The cubes of the first repetition. */
   cubes: Map<string, SpectraCube>;
   /** Centre of the spectroscopy grid, which image DICOMs are checked against. */
@@ -140,8 +145,12 @@ export async function loadStudy(
       if (cancelled()) return;
       if (source && file) bases = [{ name: `${source.name}_signal`, niftiFile: file }];
     }
+    // LCModel's curves are spectra on the fit's axis, without an FID.
+    const zeroFill = lc ? null : await loaders.zeroFill(g, reps).catch(() => null);
+    if (cancelled()) return;
+    warnings = [...warnings, ...(zeroFill?.warnings ?? [])];
     const centre = spectraCentre(cubes.values());
-    sink.spectra({ reps, keys, times, warnings, bases, cubes, centre });
+    sink.spectra({ reps, keys, times, warnings, bases, fills: zeroFill?.fills ?? new Map(), cubes, centre });
     const warning = await loaders.checkGrids(cubes).catch(() => null);
     if (cancelled()) return;
     sink.gridWarning(warning, cubes);

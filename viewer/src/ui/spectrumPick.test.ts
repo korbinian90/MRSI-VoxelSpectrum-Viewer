@@ -2,9 +2,10 @@ import { describe, it, expect } from "vitest";
 import type { FieldMap, SeriesB0 } from "../ingest/b0Display";
 import { invertAffine4 } from "../ingest/affine";
 import { AFFINE, testCube } from "../ingest/cubeFixture";
-import type { SpectraCube } from "../ingest/spectra";
+import { ppmAxis, type SpectraCube } from "../ingest/spectra";
 import { b0Corrected, readPick, type Complex, type PickReaders, type PickSink, type PickState } from "./spectrumPick";
-import { spectrumCatalog } from "./spectrumSeries";
+import type { VoxelTrace } from "./plotScale";
+import { plotTraces, spectrumCatalog } from "./spectrumSeries";
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -272,5 +273,59 @@ describe("b0Corrected", () => {
       "B0 correction (display): Spectra shifted by +0.500 ppm (B0map_Hz +50.0 Hz at voxel (0, 0, 0)); " +
         "no B0 step recorded, so taken as uncorrected by name.",
     );
+  });
+});
+
+describe("series on different grids", () => {
+  // A spectrum cut to 5 of 8 points beside a fit on the 8-point grid.
+  const spectra = placedCube({ shape: [1, 1, 1, 5] });
+  const window = placedCube({ name: "Spectra_window" });
+  const fit = placedCube({ name: "Fits" });
+  const ramp = (n: number, k: number): Complex => ({
+    real: Float32Array.from({ length: n }, (_, i) => k * (i + 1) * Math.cos(2 * i)),
+    imag: Float32Array.from({ length: n }, (_, i) => k * (i + 1) * Math.sin(2 * i)),
+  });
+  const stored = new Map([
+    ["Spectra", ramp(5, 3)],
+    ["Spectra_window", ramp(8, 2)],
+    ["Fits", ramp(8, 1)],
+  ]);
+
+  it.each(["abs", "real"] as const)("draws each through its own samples, straight between them (%s)", async (mode) => {
+    const st = state([spectra, window, fit], []);
+    st.checked = new Set(st.catalog.map((c) => c.key));
+    const s = recordingSink();
+    await readPick(
+      PICK,
+      st,
+      readers(async (c) => stored.get(c.name)!),
+      s.sink,
+      () => true,
+    );
+    const [ppm, traces] = s.got.traces as [Float32Array, VoxelTrace[]];
+    const lines = plotTraces(traces, st.catalog, () => 1, mode, 0);
+    const size = (v: Complex, i: number) => (mode === "abs" ? Math.hypot(v.real[i], v.imag[i]) : v.real[i]);
+    const own = new Map([spectra, window, fit].map((c) => [c.name, ppmAxis(c)]));
+    const straight = (name: string, p: number) => {
+      const ax = own.get(name)!;
+      const v = stored.get(name)!;
+      const k = Math.max(
+        1,
+        ax.findIndex((a) => a <= p + 1e-5),
+      );
+      const w = (ax[k - 1] - p) / (ax[k - 1] - ax[k]);
+      return size(v, k - 1) * (1 - w) + size(v, k) * w;
+    };
+    expect(ppm.length).toBeGreaterThan(8);
+    for (const item of st.catalog) {
+      const drawn = lines.find((l) => l.key === item.key)!;
+      ppm.forEach((p, j) => {
+        // The 8-point grid has samples on the axis from 7.7 to 1.7 ppm.
+        if (p > 7.7001 || p < 1.6999) return;
+        const want =
+          item.kind === "residual" ? straight("Spectra_window", p) - straight("Fits", p) : straight(item.cube, p);
+        expect(drawn.data[j]).toBeCloseTo(want, 3);
+      });
+    }
   });
 });
