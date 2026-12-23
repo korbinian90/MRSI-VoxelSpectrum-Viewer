@@ -33,21 +33,23 @@ function finer(re: ArrayLike<number>, im: ArrayLike<number>, k: number): { re: F
 }
 
 /** The integral of |spectrum| over ppm within +-`half` of each peak; phase does
- *  not enter. `ppm` is the axis of a full spectrum, carrier at n/2. A window can be
- *  narrower than the spacing of the samples, so the integral is taken on a finer
- *  drawing of the spectrum: it depends on the FID alone, not on zeros after it. */
+ *  not enter. A window can be narrower than the spacing of the samples, so the
+ *  integral of a full spectrum (carrier at n/2) is taken on a finer drawing of it: it
+ *  depends on the FID alone, not on zeros after it. A `piece` of a spectrum, as a
+ *  fit, has no FID to add zeros to and is taken as it is. */
 export function peakIntegrals(
   ppm: ArrayLike<number>,
   re: ArrayLike<number>,
   im: ArrayLike<number>,
   peaks: readonly { ppm: number }[] = DEUTERIUM_PEAKS,
   half = PEAK_HALF_WIDTH_PPM,
+  piece = false,
 ): number[] {
   const n = ppm.length;
   if (n < 2) return peaks.map(() => NaN);
   const spacing = (ppm[n - 1] - ppm[0]) / (n - 1);
-  const k = Math.max(1, Math.ceil((Math.abs(spacing) * SAMPLES_PER_HALF_WIDTH) / half));
-  const fine = finer(re, im, k);
+  const k = piece ? 1 : Math.max(1, Math.ceil((Math.abs(spacing) * SAMPLES_PER_HALF_WIDTH) / half));
+  const fine = k > 1 ? finer(re, im, k) : { re, im };
   const step = spacing / k;
   const first = ppm[n >> 1] - ((n * k) >> 1) * step;
   const last = n * k - 1;

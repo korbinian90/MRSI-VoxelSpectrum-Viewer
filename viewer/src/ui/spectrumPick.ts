@@ -7,6 +7,7 @@ import type { Vec3 } from "../ingest/affine";
 import {
   b0ShiftPpm,
   fieldAtMm,
+  isWindowSlice,
   shiftSpectrum,
   unshiftableReason,
   voxelCentreMm,
@@ -358,10 +359,13 @@ export async function readPick(
     if (new Set(reps).size > 1) {
       const all = await Promise.all(reps.map((c) => (c ? readers.voxel(c, ...idx) : null)));
       if (!current()) return;
+      const piece = ref.kind !== "spectrum" || isWindowSlice(reps.find((c) => c)!);
       sink.timeCourse({
         label: ref.label,
         values: all.map((v, i) =>
-          v ? peakIntegrals(ppmAxis(reps[i]!), v.real, v.imag) : DEUTERIUM_PEAKS.map(() => NaN),
+          v
+            ? peakIntegrals(ppmAxis(reps[i]!), v.real, v.imag, undefined, undefined, piece)
+            : DEUTERIUM_PEAKS.map(() => NaN),
         ),
       });
     } else {

@@ -172,8 +172,18 @@ describe("time course", () => {
     for (const n of [50, 64, 1024]) {
       peakIntegrals(...spectrum(n, 48, peaks)).forEach((v, i) => expect(v / own[i]).toBeCloseTo(1, 2));
     }
+    // An odd length, and an axis that runs down as a DICOM's does.
+    for (const step of [50 / 51, -50 / 51]) {
+      peakIntegrals(...spectrum(51, 48, peaks, step)).forEach((v, i) => expect(v / own[i]).toBeCloseTo(1, 2));
+    }
     // No sample of 48 lies within the window of Glx; its integral is the tail there, not 0.
     expect(own[2]).toBeGreaterThan(1);
+  });
+
+  it("takes a piece of a spectrum as its samples are", () => {
+    const ppm = Float32Array.from([3.3, 3.8, 4.3]);
+    const piece = peakIntegrals(ppm, [0, 2, 0], [0, 0, 0], [{ ppm: 3.8 }], 0.25, true);
+    expect(piece[0]).toBeCloseTo(0.75, 5);
   });
 
   it("keeps the ratio between repetitions of one peak", () => {
