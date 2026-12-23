@@ -559,7 +559,7 @@ export async function storedFid(
 }
 
 /** A spectrum with its DC at n/2 to its FID, in place. */
-function toFid(re: Float32Array, im: Float32Array): void {
+export function toFid(re: Float32Array, im: Float32Array): void {
   const n = re.length;
   const h = n >> 1;
   const at = (i: number) => (i + h) % n;

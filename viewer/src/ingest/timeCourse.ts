@@ -1,9 +1,10 @@
 // Peak integrals of one voxel across the repetitions of a dynamic (DMI) study.
 
+import { fftInPlace, fftshift } from "./fft";
 import { DEUTERIUM_PEAKS } from "./nucleus";
+import { toFid } from "./spectra";
 
-/** Half width of each peak's integration window. At 7T a 2H point is about
- *  0.065 ppm, so a window holds about 8 points; at 3T about 5. */
+/** Half width of each peak's integration window. */
 export const PEAK_HALF_WIDTH_PPM = 0.25;
 
 export type Normalisation = "absolute" | "hdo" | "first";
@@ -14,8 +15,27 @@ export const NORMALISATIONS: Record<Normalisation, string> = {
   first: "Relative to repetition 1",
 };
 
-/** The integral of |spectrum| over ppm within +-`half` of each peak; phase
- *  does not enter. */
+/** Samples the integral takes over a peak's half width, at least. */
+const SAMPLES_PER_HALF_WIDTH = 8;
+
+/** A spectrum with its carrier at n/2 drawn `k` times as finely: its FID with zeros after it. */
+function finer(re: ArrayLike<number>, im: ArrayLike<number>, k: number): { re: Float32Array; im: Float32Array } {
+  const fidRe = Float32Array.from(re);
+  const fidIm = Float32Array.from(im);
+  toFid(fidRe, fidIm);
+  const out = { re: new Float32Array(re.length * k), im: new Float32Array(re.length * k) };
+  out.re.set(fidRe);
+  out.im.set(fidIm);
+  fftInPlace(out.re, out.im);
+  fftshift(out.re);
+  fftshift(out.im);
+  return out;
+}
+
+/** The integral of |spectrum| over ppm within +-`half` of each peak; phase does
+ *  not enter. `ppm` is the axis of a full spectrum, carrier at n/2. A window can be
+ *  narrower than the spacing of the samples, so the integral is taken on a finer
+ *  drawing of the spectrum: it depends on the FID alone, not on zeros after it. */
 export function peakIntegrals(
   ppm: ArrayLike<number>,
   re: ArrayLike<number>,
@@ -23,13 +43,30 @@ export function peakIntegrals(
   peaks: readonly { ppm: number }[] = DEUTERIUM_PEAKS,
   half = PEAK_HALF_WIDTH_PPM,
 ): number[] {
-  const step = ppm.length > 1 ? Math.abs(ppm[1] - ppm[0]) : 1;
+  const n = ppm.length;
+  if (n < 2) return peaks.map(() => NaN);
+  const spacing = (ppm[n - 1] - ppm[0]) / (n - 1);
+  const k = Math.max(1, Math.ceil((Math.abs(spacing) * SAMPLES_PER_HALF_WIDTH) / half));
+  const fine = finer(re, im, k);
+  const step = spacing / k;
+  const first = ppm[n >> 1] - ((n * k) >> 1) * step;
+  const last = n * k - 1;
+  const magnitude = (at: number) => {
+    const i = Math.min(Math.floor(at), last - 1);
+    const [a, b] = [i, i + 1].map((s) => Math.hypot(fine.re[s], fine.im[s]));
+    return a + (at - i) * (b - a);
+  };
   return peaks.map((p) => {
+    // The window in samples, with its ends between two of them.
+    const ends = [p.ppm - half, p.ppm + half].map((x) => Math.min(last, Math.max(0, (x - first) / step)));
+    const [lo, hi] = [Math.min(...ends), Math.max(...ends)];
     let sum = 0;
-    for (let i = 0; i < ppm.length; i++) {
-      if (Math.abs(ppm[i] - p.ppm) <= half) sum += Math.hypot(re[i], im[i]);
+    for (let a = lo; a < hi;) {
+      const b = Math.min(hi, Math.floor(a) + 1);
+      sum += ((b - a) * (magnitude(a) + magnitude(b))) / 2;
+      a = b;
     }
-    return sum * step;
+    return sum * Math.abs(step);
   });
 }
 

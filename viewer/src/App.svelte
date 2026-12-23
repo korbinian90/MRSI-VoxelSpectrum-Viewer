@@ -3065,7 +3065,7 @@
       </div>
     {/if}
     <div class="spectrum-column">
-      <div class="panel">
+      <div class="panel" class:with-time-course={timeCourse !== null}>
         <Spectrum
           study={studyGroup}
           {ppm}
@@ -3457,6 +3457,13 @@
     height: 520px;
     overflow: hidden;
     position: relative;
+  }
+  /* The time course sits below the spectrum, which keeps its height. */
+  .panel.with-time-course {
+    height: auto;
+  }
+  .panel.with-time-course :global(.spectrum) {
+    height: 520px;
   }
   /* The profile sits below the brain view, which keeps its height. */
   .panel.with-profile {

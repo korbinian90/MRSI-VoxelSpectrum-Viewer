@@ -10,6 +10,7 @@ import {
   splitRepetitions,
   studyRepetitions,
 } from "./repetitions";
+import { fftInPlace, fftshift } from "./fft";
 import { normalised, peakIntegrals, timeCourseCsv } from "./timeCourse";
 
 /** The head of an Enhanced MR Spectroscopy object: SOP class, content time
@@ -128,13 +129,56 @@ describe("dicomSeconds", () => {
 });
 
 describe("time course", () => {
-  const ppm = Float32Array.from([5, 4.8, 4.6, 4.4, 3.9, 3.8, 3.7, 2.4, 1.3]);
-  const re = Float32Array.from([0, 3, 0, 0, 0, 2, 0, 1, 0]);
-  const im = Float32Array.from([0, 4, 0, 0, 0, 0, 0, 0, 0]);
+  /** The spectrum of `measured` samples of exp(-i / 20) at each of `peaks`, in a FID of `n`. */
+  function spectrum(n: number, measured: number, peaks: [ppm: number, amplitude: number][], step = 50 / n) {
+    const ppm = Float32Array.from({ length: n }, (_, i) => 4.8 + (i - (n >> 1)) * step);
+    const re = new Float32Array(n);
+    const im = new Float32Array(n);
+    for (let t = 0; t < measured; t++) {
+      for (const [at, amplitude] of peaks) {
+        const phase = (2 * Math.PI * (at - 4.8) * t) / (n * step);
+        re[t] += amplitude * Math.exp(-t / 20) * Math.cos(phase);
+        im[t] += amplitude * Math.exp(-t / 20) * Math.sin(phase);
+      }
+    }
+    fftInPlace(re, im);
+    fftshift(re);
+    fftshift(im);
+    return [ppm, re, im] as const;
+  }
 
   it("integrates |spectrum| within a quarter ppm of each peak", () => {
-    // Step 0.2 ppm; HDO holds 4.8 and 4.6 (|5| + 0), Glc 3.9..3.7 (2), Glx 1, Lac 0.
-    peakIntegrals(ppm, re, im).forEach((v, i) => expect(v).toBeCloseTo([1, 0.4, 0.2, 0][i], 5));
+    // A FID of one sample is 3 + 4i at every frequency: |5| over 0.5 ppm.
+    const ppm = Float32Array.from({ length: 16 }, (_, i) => 4.8 + (i - 8) * 0.7);
+    const flat = peakIntegrals(ppm, new Float32Array(16).fill(3), new Float32Array(16).fill(4));
+    flat.forEach((v) => expect(v).toBeCloseTo(2.5, 5));
+    // An axis that ends inside a window counts the part it has, one that ends before it nothing.
+    const part = peakIntegrals(
+      ppm,
+      ppm.map(() => 3),
+      ppm.map(() => 4),
+      [{ ppm: ppm[0] }, { ppm: -9 }],
+    );
+    expect(part[0]).toBeCloseTo(1.25, 5);
+    expect(part[1]).toBe(0);
+  });
+
+  it("gives the same integrals with and without zeros after the FID", () => {
+    const peaks: [number, number][] = [
+      [4.8, 20],
+      [3.8, 4],
+    ];
+    const own = peakIntegrals(...spectrum(48, 48, peaks, 50 / 48));
+    for (const n of [50, 64, 1024]) {
+      peakIntegrals(...spectrum(n, 48, peaks)).forEach((v, i) => expect(v / own[i]).toBeCloseTo(1, 2));
+    }
+    // No sample of 48 lies within the window of Glx; its integral is the tail there, not 0.
+    expect(own[2]).toBeGreaterThan(1);
+  });
+
+  it("keeps the ratio between repetitions of one peak", () => {
+    const at = (amplitude: number) => peakIntegrals(...spectrum(48, 48, [[3.8, amplitude]]))[1];
+    expect(at(6) / at(2)).toBeCloseTo(3, 4);
   });
 
   it("normalises to HDO or to the first repetition, and writes CSV", () => {
