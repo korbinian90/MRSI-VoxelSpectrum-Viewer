@@ -305,11 +305,13 @@ describe("provenance from run.json", () => {
     });
     expect(r.steps.map((s) => s.method)).toEqual([
       "Coil combination",
+      "FID cropping",
       "B0 correction",
       "Water and lipid removal",
       "Spectral fitting",
     ]);
-    expect(r.steps[3].details).toBe("SpatialRegu, basis mhz 297.22");
+    expect(r.steps[1].details).toBe("from points 1024, to points 840");
+    expect(r.steps[4].details).toBe("SpatialRegu, basis mhz 297.22");
     const both = await studyProvenance(g, "walrus", null, []);
     expect(both.flags.fitter).toBe("PHIVE, SpatialRegu");
     expect(r.warnings).toEqual(["spatialregu-dwell-mismatch (input resized)"]);

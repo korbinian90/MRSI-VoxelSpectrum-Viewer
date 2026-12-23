@@ -35,7 +35,7 @@ export interface RunSpec {
   json?: Record<string, unknown>;
 }
 
-const PRE_FIT = ["coil_combination", "b0_correction", "water_lipid_removal"];
+const PRE_FIT = ["coil_combination", "crop", "b0_correction", "water_lipid_removal"];
 
 /** The run's record and files, run.json first. */
 export function runFiles(spec: RunSpec = {}): { json: Record<string, unknown>; files: File[] } {
@@ -109,6 +109,7 @@ export function runFiles(spec: RunSpec = {}): { json: Record<string, unknown>; f
     },
     processing: reps.flatMap((repetition) => [
       { id: "coil_combination", repetition, by: "MRSI.jl", method: "MUSICAL" },
+      { id: "crop", repetition, from_points: 1024, to_points: 840 },
       { id: "b0_estimation", repetition },
       { id: "b0_correction", repetition },
       { id: "water_lipid_removal", repetition, method: "walrus", model: `model_${repetition}` },

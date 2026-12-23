@@ -250,6 +250,7 @@ export function fromMetaJson(meta: unknown): SourceRecord {
 
 const STEP_NAMES: Record<string, string> = {
   zero_fill: "Zero-filling",
+  crop: "FID cropping",
   denoise: "Denoising",
   brain_mask: "Brain masking",
   b0_estimation: "B0 estimation",
