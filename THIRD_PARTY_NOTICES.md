@@ -16,8 +16,8 @@ Production dependencies of this application (from `viewer/package-lock.json`). T
 | @jridgewell/sourcemap-codec | 1.6.0 | MIT |
 | @jridgewell/trace-mapping | 0.3.31 | MIT |
 | @niivue/dcm2niix | 1.3.20260724 | BSD-2-Clause |
-| @niivue/niivue | 1.0.0-rc.313 | BSD-2-Clause |
-| @niivue/uikit | 1.0.0-rc.259 | BSD-2-Clause |
+| @niivue/niivue | 1.0.0-rc.335 | BSD-2-Clause |
+| @niivue/uikit | 1.0.0-rc.264 | BSD-2-Clause |
 | @sveltejs/acorn-typescript | 1.0.13 | MIT |
 | @types/estree | 1.0.9 | MIT |
 | @webgpu/types | 0.1.74 | BSD-3-Clause |
@@ -502,7 +502,7 @@ SOFTWARE.
 
 _No licence file shipped in the package; licence as declared above._
 
-### @niivue/niivue 1.0.0-rc.313 (BSD-2-Clause)
+### @niivue/niivue 1.0.0-rc.335 (BSD-2-Clause)
 
 Source: https://github.com/niivue/niivue
 
