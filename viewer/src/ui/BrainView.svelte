@@ -20,7 +20,7 @@
   import { DEFAULT_MAP_COLORMAP } from "../ingest/map";
   import { applyAffine, invertAffine4 } from "../ingest/affine";
   import { transformNiftiFile } from "../ingest/nifti";
-  import { clampFrame, volumeFrameStats } from "./overlayWindow";
+  import { clampFrame, colormapUpdate, volumeFrameStats } from "./overlayWindow";
   import { span } from "../ingest/loadTrace";
   import { crosshairFraction, samePoint } from "./mapCompare";
   import { guardAttach } from "./attachGuard";
@@ -691,7 +691,9 @@
   $effect(() => {
     const cm = overlayColormap(); // tracks `colormap` and `overlay`
     if (!nv || !ready || !hasOverlay()) return;
-    nv.setVolume(1, { colormap: cm }).catch((err: unknown) => console.error("setVolume(colormap) failed:", err));
+    nv.setVolume(1, colormapUpdate(cm, nv.volumes[1])).catch((err: unknown) =>
+      console.error("setVolume(colormap) failed:", err),
+    );
   });
 </script>
 
