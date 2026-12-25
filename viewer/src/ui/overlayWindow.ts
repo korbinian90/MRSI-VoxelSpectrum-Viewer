@@ -17,6 +17,15 @@ export function nextWindow(
   };
 }
 
+/** The NiiVue update that puts `colormap` on volume `v` and keeps its window: NiiVue
+ *  fills a missing bound from the colormap's own window, Hounsfield units for the CT ones. */
+export function colormapUpdate(
+  colormap: string,
+  v: { calMin: number; calMax: number },
+): { colormap: string; calMin: number; calMax: number } {
+  return { colormap, calMin: v.calMin, calMax: v.calMax };
+}
+
 /** Robust range and median of an overlay frame, in scaled units. */
 export interface FrameStats {
   /** The 2-98 % range; null when the voxels do not span a range. */

@@ -1,5 +1,6 @@
+import { lookupColorMap } from "@niivue/niivue/webgl2";
 import { describe, expect, it } from "vitest";
-import { clampFrame, frameStats, nextWindow, volumeFrameStats } from "./overlayWindow";
+import { clampFrame, colormapUpdate, frameStats, nextWindow, volumeFrameStats } from "./overlayWindow";
 
 const robustRange = (...a: Parameters<typeof frameStats>) => frameStats(...a).robust;
 
@@ -77,5 +78,16 @@ describe("volumeFrameStats", () => {
 describe("clampFrame", () => {
   it("rounds to a frame that exists", () => {
     expect([-1, 0.4, 1.6, 9].map((f) => clampFrame(f, 3))).toEqual([0, 0, 2, 2]);
+  });
+});
+
+describe("colormapUpdate", () => {
+  it("keeps the map's window under a CT colormap, which brings its own", () => {
+    expect(lookupColorMap("ct_kidneys")).toMatchObject({ min: 114, max: 302 });
+    expect(colormapUpdate("ct_kidneys", { calMin: 0, calMax: 2.5 })).toEqual({
+      colormap: "ct_kidneys",
+      calMin: 0,
+      calMax: 2.5,
+    });
   });
 });
