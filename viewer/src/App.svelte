@@ -55,6 +55,7 @@
     type MetaboliteMap,
   } from "./ingest/map";
   import { voxelSpectrum, cubeToWorldAffine, type GridGeometry, type SpectraCube } from "./ingest/spectra";
+  import { isOnDisk, spectraInMemory } from "./ingest/spectraMemory";
   import {
     frameToPpm,
     ppmToFrame,
@@ -917,6 +918,8 @@
 
   // Load the active study's anatomical and spectra when selection changes.
   $effect(() => {
+    preloadRun++;
+    preloading = false;
     if (!activeStudy || !studyGroup) {
       anatomical = null;
       spectraCubes = new Map();
@@ -1876,9 +1879,7 @@
 
   /** Spectra read voxel by voxel from their files (scanner DICOMs); slow over a network share. */
   const cubesOnDisk = $derived(
-    [...new Set([...storedReps.values()].flat())].filter(
-      (c) => c !== undefined && !c.file.name.endsWith(".f32"),
-    ) as SpectraCube[],
+    [...new Set([...storedReps.values()].flat())].filter((c) => c !== undefined && isOnDisk(c)) as SpectraCube[],
   );
   const onDiskBytes = $derived(
     cubesOnDisk.reduce((n, c) => n + (c.files ? c.files.reduce((m, f) => m + f.size, 0) : c.file.size), 0),
@@ -1886,29 +1887,19 @@
   let preloading = $state(false);
   /** The study's spectra were read into memory; the button then stays, done. */
   let preloaded = $state(false);
+  /** Counts the reads into memory; opening a study ends the one under way. */
+  let preloadRun = 0;
 
   /** Read the spectra files into memory, so voxel picks no longer go back to disk. */
   async function preloadSpectra(): Promise<void> {
     const gb = onDiskBytes / 1024 ** 3;
     if (gb > 2 && !confirm(`Load ${sizeLabel(onDiskBytes)} of spectra into memory?`)) return;
+    const run = ++preloadRun;
+    const current = () => run === preloadRun;
     preloading = true;
     try {
-      // Named .f32 like the cubes the NIfTI loaders build in memory.
-      const inMemory = async (f: File) => new File([await f.arrayBuffer()], `${f.name}.f32`);
-      const toMemory = async (c: SpectraCube): Promise<SpectraCube> =>
-        c.file.name.endsWith(".f32")
-          ? c
-          : {
-              ...c,
-              sources: c.sources ?? c.files ?? [c.file],
-              file: await inMemory(c.file),
-              files: c.files ? await Promise.all(c.files.map(inMemory)) : undefined,
-            };
-      // A series without repetitions holds one cube at every repetition.
-      const done = new Map<SpectraCube, Promise<SpectraCube>>();
-      const once = (c: SpectraCube) => done.get(c) ?? done.set(c, toMemory(c)).get(c)!;
-      const next = new Map<string, (SpectraCube | undefined)[]>();
-      for (const [key, reps] of storedReps) next.set(key, await Promise.all(reps.map((c) => c && once(c))));
+      const next = await spectraInMemory(storedReps, current);
+      if (!next) return;
       storedReps = next;
       spectraCubes = atRepetition(seriesReps, repetition);
       voxelCache.clear();
@@ -1916,7 +1907,7 @@
     } catch (e: unknown) {
       error = `Loading the spectra into memory failed: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
-      preloading = false;
+      if (current()) preloading = false;
     }
   }
 
