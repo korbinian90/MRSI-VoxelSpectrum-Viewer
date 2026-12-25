@@ -11,11 +11,12 @@ export const isOnDisk = (c: SpectraCube): boolean => !c.file.name.endsWith(".f32
 
 async function cubeInMemory(c: SpectraCube): Promise<SpectraCube> {
   if (!isOnDisk(c)) return c;
+  const files = c.files && (await Promise.all(c.files.map(inMemory)));
   return {
     ...c,
     sources: c.sources ?? c.files ?? [c.file],
-    file: await inMemory(c.file),
-    files: c.files ? await Promise.all(c.files.map(inMemory)) : undefined,
+    file: files?.[c.files!.indexOf(c.file)] ?? (await inMemory(c.file)),
+    files,
   };
 }
 

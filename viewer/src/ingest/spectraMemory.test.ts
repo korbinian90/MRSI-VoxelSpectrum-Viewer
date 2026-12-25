@@ -33,6 +33,8 @@ describe("spectraInMemory", () => {
     expect(again).toBe(first);
     expect(first!.sources).toEqual([c.file]);
     expect(fits.sources).toEqual(sliced.files);
+    // One of the slices, read once.
+    expect(fits.file).toBe(fits.files![0]);
     expect([c, sliced].map(isOnDisk)).toEqual([true, true]);
     expect([first!, fits].map(isOnDisk)).toEqual([false, false]);
     expect(await voxelSpectrum(first!, 1, 0, 1)).toEqual(await voxelSpectrum(c, 1, 0, 1));
